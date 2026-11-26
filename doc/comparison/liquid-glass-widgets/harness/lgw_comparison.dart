@@ -213,7 +213,9 @@ class _AppState extends State<_App> {
         child: OverflowBox(
           maxWidth: s.control == 'switch' ? double.infinity : s.rect.width,
           maxHeight: double.infinity,
-          child: Center(child: _Control(spec: s, quality: q)),
+          child: Center(
+            child: _Control(spec: s, quality: q),
+          ),
         ),
       );
     }
@@ -543,9 +545,7 @@ class _PresentState extends State<_Present> {
       debugShowCheckedModeBanner: false,
       theme: CupertinoThemeData(brightness: brightness),
       builder: (BuildContext context, Widget? child) => MediaQuery(
-        data: MediaQuery.of(
-          context,
-        ).copyWith(platformBrightness: brightness),
+        data: MediaQuery.of(context).copyWith(platformBrightness: brightness),
         child: child!,
       ),
       home: Stack(
@@ -569,8 +569,8 @@ class _PresentState extends State<_Present> {
                     popoverWidth: 240,
                     popoverHeight: 160,
                     trigger: anchor,
-                    contentBuilder: (BuildContext context, VoidCallback close) =>
-                        Align(
+                    contentBuilder:
+                        (BuildContext context, VoidCallback close) => Align(
                           alignment: Alignment.topLeft,
                           child: Padding(
                             padding: const EdgeInsets.all(20),
