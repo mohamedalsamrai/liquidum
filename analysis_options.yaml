@@ -1,6 +1,9 @@
 analyzer:
   exclude:
     - build/**
+    # Harness copies kept with the comparisons they made; they compile in
+    # example/ with the packages they compare.
+    - doc/comparison/**
 include: package:flutter_lints/flutter.yaml
 
 # Flutter 3.50 deprecates package:flutter/cupertino.dart and material.dart in
