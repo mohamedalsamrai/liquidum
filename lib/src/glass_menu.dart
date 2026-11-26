@@ -598,13 +598,21 @@ class _GlassMenuOverlayState extends State<_GlassMenuOverlay>
   // Where the menu goes: from the source's top corner down, or from its
   // bottom corner up when it would not fit below (its rows reversed, as
   // UIKit's); from its left edge, or its right edge near the screen's
-  // right.
-  Rect _place(Size screen, EdgeInsets safe, double height) {
+  // right, or centered on it when it fits neither way, as UIKit's (iOS
+  // 26.5: a 34.33pt button at x 200 of 440 opens its 250pt menu at x
+  // 92.33, its center on the button's, on the pixel grid).
+  Rect _place(Size screen, EdgeInsets safe, double height, double dpr) {
     final Rect s = _src;
     const double margin = 8;
+    const double width = _MenuMetrics.width;
     double left = s.left;
-    if (widget.fromEnd || left + _MenuMetrics.width > screen.width - margin) {
-      left = s.right - _MenuMetrics.width;
+    if (widget.fromEnd) {
+      left = s.right - width;
+    } else if (left + width > screen.width - margin) {
+      left = s.right - width;
+      if (left < margin) {
+        left = ((s.center.dx - width / 2) * dpr).round() / dpr;
+      }
     }
     left = left.clamp(
       margin,
@@ -787,7 +795,7 @@ class _GlassMenuOverlayState extends State<_GlassMenuOverlay>
     );
     final double height = _MenuMetrics.height(groups, tiles: tiles > 0);
     if (_menu == null) {
-      _menu = _place(media.size, media.padding, height);
+      _menu = _place(media.size, media.padding, height, media.devicePixelRatio);
       _start(_menu!);
       _tiles = widget.items.sublist(0, tiles);
       // Rows reversed when the menu goes up (tiles stay on top).

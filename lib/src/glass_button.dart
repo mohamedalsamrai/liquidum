@@ -1,17 +1,21 @@
 part of 'glass.dart';
 
 /// The sizes of UIKit's glass buttons (`UIButton.Configuration.buttonSize`).
+///
+/// The heights are for English. As UIKit's, a button with a label is taller
+/// in languages whose system font has a taller line, by the device's
+/// language: 4pt in Arabic, for example (see [GlassButton]).
 enum GlassButtonSize {
-  /// 32pt tall, 15pt text (as [small] on iOS 26).
+  /// 28pt tall, 15pt text (as [small] on iOS 26).
   mini,
 
-  /// 32pt tall, 15pt text.
+  /// 28pt tall, 15pt text.
   small,
 
-  /// 38.33pt tall, 17pt text: UIKit's default.
+  /// 34.33pt tall, 17pt text: UIKit's default.
   medium,
 
-  /// 54.33pt tall, 17pt text.
+  /// 50.33pt tall, 17pt text.
   large,
 }
 
@@ -46,9 +50,13 @@ enum GlassButtonSize {
 /// is chosen or the screen is tapped elsewhere. A finger can also slide
 /// from the button onto a row and lift to choose it.
 ///
-/// Sizes and spacing as UIKit's on iOS 26.5: a medium button is 38.33pt
+/// Sizes and spacing as UIKit's on iOS 26.5: a medium button is 34.33pt
 /// tall with 12pt either side of its 17pt label, or a 34.33pt circle with
-/// only an icon.
+/// only an icon. As UIKit's, a button with a label is taller in languages
+/// whose system font has a taller line, by the device's language (the
+/// first of the platform's locales, not the app's): 4pt in Arabic,
+/// Persian and Vietnamese, 6pt in Thai and Hindi, 9pt in Urdu, for
+/// example.
 class GlassButton extends StatelessWidget {
   /// A button with a [label], an [icon] or both, that calls [onPressed]
   /// when tapped, or opens [menu].
@@ -95,10 +103,11 @@ class GlassButton extends StatelessWidget {
 
   static const double _iconGap = 6;
 
-  // UIKit's metrics per size (iOS 26.5): the capsule's height with a label,
-  // the circle's with only an icon, the padding either side, the text size
-  // and tracking, the icon's size and the width UIKit gives it (its
-  // symbol's box, whatever the glyph).
+  // UIKit's metrics per size (iOS 26.5): the capsule's height with a label
+  // (in English: see [_languageExtra]), the circle's with only an icon, the
+  // padding either side, the text size and tracking, the icon's size and
+  // the width UIKit gives it (its symbol's box, whatever the glyph). UIKit's
+  // heights are whole pixels at 3x: 103 and 151 pixels.
   ({
     double height,
     double circle,
@@ -110,7 +119,7 @@ class GlassButton extends StatelessWidget {
   })
   get _metrics => switch (size) {
     GlassButtonSize.mini || GlassButtonSize.small => (
-      height: 32,
+      height: 28,
       circle: 28,
       side: 10,
       font: 15,
@@ -119,8 +128,8 @@ class GlassButton extends StatelessWidget {
       iconBox: 20.33,
     ),
     GlassButtonSize.medium => (
-      height: 38.33,
-      circle: 34.33,
+      height: 103 / 3,
+      circle: 103 / 3,
       side: 12,
       font: 17,
       tracking: -0.43,
@@ -128,8 +137,8 @@ class GlassButton extends StatelessWidget {
       iconBox: 23,
     ),
     GlassButtonSize.large => (
-      height: 54.33,
-      circle: 50.33,
+      height: 151 / 3,
+      circle: 151 / 3,
       side: 20,
       font: 17,
       tracking: -0.43,
@@ -137,6 +146,36 @@ class GlassButton extends StatelessWidget {
       iconBox: 23,
     ),
   };
+
+  // How much taller than in English UIKit makes a button with a label in
+  // the device's language, whose system font has a taller line (iOS 26.5,
+  // measured in 39 languages): for the 17pt label of medium and large
+  // buttons, and the 15pt label of small and mini ones. Languages not
+  // listed measured as English.
+  static double _languageExtra(Locale locale, {required bool small}) =>
+      switch (locale.languageCode) {
+        'si' || 'hy' => small ? 2 : 7 / 3,
+        'ar' ||
+        'fa' ||
+        'ps' ||
+        'ckb' ||
+        'ug' ||
+        'sd' ||
+        'vi' ||
+        'ta' ||
+        'ml' ||
+        'or' => 4,
+        'th' ||
+        'lo' ||
+        'hi' ||
+        'mr' ||
+        'ne' ||
+        'bn' ||
+        'gu' ||
+        'pa' => small ? 5 : 6,
+        'ur' || 'te' || 'kn' || 'my' || 'km' => small ? 23 / 3 : 9,
+        _ => 0,
+      };
 
   // The glass's fill: prominent glass's tint.
   Color? get _fill => prominent && _enabled && style == GlassStyle.regular
@@ -198,8 +237,15 @@ class GlassButton extends StatelessWidget {
         );
       },
     );
+    final double height = round
+        ? m.circle
+        : m.height +
+              _languageExtra(
+                View.of(context).platformDispatcher.locale,
+                small: m.font < 17,
+              );
     final Widget button = SizedBox(
-      height: round ? m.circle : m.height,
+      height: height,
       width: round ? m.circle : null,
       child: Glass._button(
         _material,

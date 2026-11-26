@@ -33,10 +33,56 @@ void main() {
       for (final Element e in find.byType(Glass).evaluate())
         (e.renderObject! as RenderBox).size,
     ];
-    expect(sizes[0].height, closeTo(38.33, 0.01));
-    expect(sizes[1], const Size(34.33, 34.33));
-    expect(sizes[2].height, closeTo(54.33, 0.01));
+    // In English (the test's locale), as UIKit's on iOS 26.5.
+    expect(sizes[0].height, closeTo(34.33, 0.01));
+    expect(sizes[1].width, closeTo(34.33, 0.01));
+    expect(sizes[1].height, closeTo(34.33, 0.01));
+    expect(sizes[2].height, closeTo(50.33, 0.01));
     expect(sizes[3], const Size(28, 28));
+  });
+
+  testWidgets('a labeled glass button is as tall as UIKit\'s in the device '
+      'language', (WidgetTester tester) async {
+    addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+    // UIKit's heights on iOS 26.5, medium and small, with a label and with
+    // only an icon (which doesn't change).
+    const Map<String, List<double>> heights = <String, List<double>>{
+      'en': <double>[34.33, 28, 34.33],
+      'ja': <double>[34.33, 28, 34.33],
+      'ar': <double>[38.33, 32, 34.33],
+      'vi': <double>[38.33, 32, 34.33],
+      'si': <double>[36.67, 30, 34.33],
+      'th': <double>[40.33, 33, 34.33],
+      'hi': <double>[40.33, 33, 34.33],
+      'ur': <double>[43.33, 35.67, 34.33],
+    };
+    for (final MapEntry<String, List<double>> e in heights.entries) {
+      tester.platformDispatcher.localeTestValue = Locale(e.key);
+      await tester.pumpWidget(
+        app(
+          Column(
+            key: ValueKey<String>(e.key),
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              GlassButton(label: 'Medium', onPressed: () {}),
+              GlassButton(
+                label: 'Small',
+                size: GlassButtonSize.small,
+                onPressed: () {},
+              ),
+              GlassButton(icon: CupertinoIcons.add, onPressed: () {}),
+            ],
+          ),
+        ),
+      );
+      final List<double> got = <double>[
+        for (final Element el in find.byType(Glass).evaluate())
+          (el.renderObject! as RenderBox).size.height,
+      ];
+      for (var i = 0; i < 3; i++) {
+        expect(got[i], closeTo(e.value[i], 0.01), reason: '${e.key} #$i');
+      }
+    }
   });
 
   testWidgets('a glass button taps, and swells while pressed', (
@@ -100,7 +146,7 @@ void main() {
         isEnabled: false,
       ),
     );
-    expect(tester.getSize(find.byType(Glass)).height, closeTo(38.33, 0.01));
+    expect(tester.getSize(find.byType(Glass)).height, closeTo(34.33, 0.01));
     semantics.dispose();
   });
 }

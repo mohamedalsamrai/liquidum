@@ -1,3 +1,18 @@
+## 1.0.1
+
+Two fixes found by comparing Liquidum and liquid_glass_widgets against
+UIKit ([doc/comparison/liquid-glass-widgets](doc/comparison/liquid-glass-widgets)).
+
+* Fix: a `GlassButton` with a label was 4pt too tall in English. Its
+  heights had been measured with the simulator in Arabic, whose system font
+  has a taller line. Like UIKit's, a button with a label is now 28, 34.33 or
+  50.33pt tall in English and taller by the device's language, as measured
+  on iOS 26.5 in 39 languages: 4pt in Arabic, Persian and Vietnamese, 6pt
+  in Thai and Hindi, 9pt in Urdu, for example.
+* Fix: a `GlassButton` or `GlassBarItem` menu that fits neither from the
+  button's left edge nor from its right edge is now centered on the button,
+  as UIKit's. Before, it was pushed against the screen's left margin.
+
 ## 1.0.0
 
 Liquidum 1.0 brings all of UIKit's iOS 26 Liquid Glass to Flutter, each

@@ -11,7 +11,7 @@ harness is in [harness/](harness/) and is easy to rerun.
 | | Version | Setup |
 |---|---|---|
 | UIKit | iOS 26.5 | Native views in the same app: `UITabBar`, `UIGlassEffect`, `UIButton` glass configurations, `UISwitch`, `UISlider`, `UISegmentedControl`, `UIAlertController`, sheet and popover presentations, `UIMenu` |
-| Liquidum | 1.0.0 | Defaults |
+| Liquidum | 1.0.1 | Defaults |
 | liquid_glass_widgets | 1.21.0 | As its README says: `LiquidGlassWidgets.initialize()` and `LiquidGlassWidgets.wrap()`, with `GlassThemeData.ios26()` (see [Limits](#limits)). Default sizes, colors and quality. The tab bar is in a `GlassScaffold`. |
 
 Everything was captured on 2026-11-26 on the iPhone 17 Pro Max simulator
@@ -33,7 +33,7 @@ status bar). 0 means identical. Lower is closer to UIKit.
 | Glass shapes over color blocks | **3.5** | 27.0 |
 | Glass shapes over white | **0.9** | 4.6 |
 | Glass shapes, dark mode | **5.5** | 71.5 |
-| Glass buttons | **25.1** | 41.7 |
+| Glass buttons | **12.7** | 41.7 |
 | Switches at rest | **4.5** | 34.8 |
 | Sliders at rest | **3.8** | 14.6 |
 | Segmented controls at rest | **14.5** | 34.0 |
@@ -43,11 +43,16 @@ status bar). 0 means identical. Lower is closer to UIKit.
 | Alert | **3.9** | 12.1 |
 | Sheet, medium detent | **3.1** | 25.6 |
 | Popover | **2.8** | 30.5 |
-| Pull-down menu | 38.9 | **29.9** |
+| Pull-down menu | **12.8** | 29.9 |
 
 The rest scenes for controls are over color blocks. Over white and in dark
 mode, the means were 10.1 and 9.6 for Liquidum and 32.2 and 33.7 for
 liquid_glass_widgets.
+
+Liquidum 1.0.0 scored 25.1 for the buttons and 38.9 for the menu, from two
+bugs this comparison found (see
+[Fixed in Liquidum 1.0.1](#fixed-in-liquidum-101)). The other scenes are
+the same in both versions.
 
 The numbers count shape, position and color together. A switch drawn
 2pt smaller counts as a difference, just as a wrong tint does.
@@ -91,8 +96,8 @@ The numbers count shape, position and color together. A switch drawn
 - Its prominent style is white glass where UIKit's is tinted blue. A
   `tintColor` would change that. It has no clear style for buttons either;
   the third row shows its regular glass.
-- Liquidum's text buttons are 4pt taller than UIKit's in English (see
-  [Found in Liquidum](#found-in-liquidum)).
+- Liquidum 1.0.0's text buttons were 4pt taller than UIKit's in English.
+  1.0.1 fixes that (see [Fixed in Liquidum 1.0.1](#fixed-in-liquidum-101)).
 
 ## Switches, sliders and segmented controls
 
@@ -139,8 +144,9 @@ no arrow.
 ![Pull-down menu](10-menu.jpg)
 
 - From a button in the middle of the screen, UIKit centers the menu on the
-  button. Liquidum puts it against the screen's left margin, which is a bug
-  (see [Found in Liquidum](#found-in-liquidum)).
+  button, and so does Liquidum 1.0.1. Liquidum 1.0.0 put it against the
+  screen's left margin (see
+  [Fixed in Liquidum 1.0.1](#fixed-in-liquidum-101)).
 - liquid_glass_widgets' menu is 200pt wide, with taller rows and clearer
   glass. UIKit's is 250pt wide.
 
@@ -160,17 +166,21 @@ no arrow.
 - **Dependencies.** Neither depends on anything but Flutter.
   liquid_glass_widgets includes a small iOS plugin.
 
-## Found in Liquidum
+## Fixed in Liquidum 1.0.1
 
-This comparison turned up two Liquidum bugs, to be fixed in the next
-release:
+This comparison turned up two Liquidum bugs, fixed in 1.0.1:
 
-- **Text buttons are 4pt too tall in English.** UIKit's medium text button is
-  34.33pt tall in English and 38.33pt in Arabic, whose font is taller.
-  Liquidum's heights were measured with the simulator in Arabic.
-- **A pull-down menu from the middle of the screen is misplaced.** When the
-  menu fits neither from the button's left edge nor from its right edge, UIKit
-  centers it on the button. Liquidum pushes it against the screen's margin.
+- **Text buttons were 4pt too tall in English.** UIKit's medium text button
+  is 34.33pt tall in English and 38.33pt in Arabic, whose system font has a
+  taller line. Liquidum's heights had been measured with the simulator in
+  Arabic. UIKit follows the device's language, measured here in 39
+  languages: 4pt taller in Arabic, Persian and Vietnamese, 6pt in Thai and
+  Hindi, 9pt in Urdu, for example. Liquidum 1.0.1 does the same, and
+  matches UIKit to the pixel in English, Arabic, Thai and Urdu.
+- **A pull-down menu from the middle of the screen was misplaced.** When the
+  menu fits neither from the button's left edge nor from its right edge,
+  UIKit centers it on the button. Liquidum 1.0.0 pushed it against the
+  screen's margin; 1.0.1 centers it.
 
 ## Limits
 

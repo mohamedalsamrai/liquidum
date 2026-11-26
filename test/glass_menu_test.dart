@@ -46,6 +46,45 @@ void main() {
     expect(find.text('One'), findsNothing);
   });
 
+  testWidgets('a menu that fits neither way is centered on its button', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1320, 2868);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      CupertinoApp(
+        home: Stack(
+          children: <Widget>[
+            Positioned(
+              left: 200,
+              top: 200,
+              child: GlassButton(
+                icon: CupertinoIcons.ellipsis,
+                menu: <GlassMenuItem>[
+                  GlassMenuItem(label: 'One', onPressed: () {}),
+                  GlassMenuItem(label: 'Two', onPressed: () {}),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.tap(find.byType(GlassButton));
+    await tester.pumpAndSettle();
+    // UIKit's (iOS 26.5): 250pt wide from a 34.33pt button at x 200 of
+    // 440, it fits neither from the button's left edge nor its right, so it
+    // is centered on the button, at x 92.33 on the pixel grid.
+    final RenderBox glass = tester.renderObject(
+      find.ancestor(of: find.text('One'), matching: find.byType(Glass)).first,
+    );
+    final Rect r = glass.localToGlobal(Offset.zero) & glass.size;
+    expect(r.left, closeTo(92.33, 0.01));
+    expect(r.top, closeTo(200, 0.5));
+    expect(r.width, closeTo(250, 0.5));
+  });
+
   Rect glassOf(WidgetTester tester, Finder text) {
     final RenderBox glass = tester.renderObject(
       find.ancestor(of: text, matching: find.byType(Glass)).first,
@@ -147,7 +186,7 @@ void main() {
     await tester.tap(find.byType(GlassButton).last);
     await tester.pumpAndSettle();
     r = glassOf(tester, find.text('First'));
-    expect(r.bottom, closeTo(820 + 38.33, 0.5));
+    expect(r.bottom, closeTo(820 + 34.33, 0.5));
     expect(
       tester.getCenter(find.text('First')).dy,
       greaterThan(tester.getCenter(find.text('Last')).dy),
