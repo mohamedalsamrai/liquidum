@@ -33,8 +33,8 @@
 /// What differs from the tab bar's lens: no platter lies under it, and it
 /// lifts no content of its own (the bar renders its selected tabs into an
 /// atlas and lenses them by UIKit's content displacement, 17.5pt and 16%
-/// growth); anything under this lens is backdrop, warped by up to 9pt and
-/// refracted 17.5pt deep as a backdrop is. Whether UIKit's segmented
+/// growth); anything under this lens is backdrop, warped and refracted as a
+/// backdrop is (by [LensOptics]). Whether UIKit's segmented
 /// control lenses its selected label as content is for the controls'
 /// research to settle.
 library;
@@ -63,9 +63,15 @@ class LensOptics {
     required this.inner,
     required this.innerHeight,
     this.blur = 0,
+    this.blurDepth = 0,
     this.shadow = barShadow,
     this.faceBlack = 0,
+    this.saturation = 1,
+    this.topShade = 1,
     this.rim = 1,
+    this.rimShade = 0,
+    this.warp = 9,
+    this.dispersion = 1,
   });
 
   /// The large lens, [liftedHeight] points tall when lifted (the tab bar's
@@ -75,25 +81,42 @@ class LensOptics {
     : this(inner: liftedHeight / 4, innerHeight: liftedHeight / 10);
 
   /// The small lens, [liftedHeight] points tall (the switch's thumb: 38.33;
-  /// the slider's: 37): inner refraction half the height, 0.18 of it deep,
-  /// a blur of radius 2 over what it reads, its face's black point lifted
-  /// to 0.1, its shadow at 0.18 against the large lens's 0.1. Its highlight
-  /// is UIKit's glass highlight (amount 0.25) rather than the large lens's
-  /// key/fill lighting: drawn here as the bar's rim, to settle against
-  /// UIKit.
-  const LensOptics.small(double liftedHeight)
+  /// the slider's: 37), measured on UIKit's held slider thumb over a grid,
+  /// a position code and color blocks (iOS 26.5):
+  ///
+  /// - [warp]: the slider's thumb has none (the backdrop inside lies on the
+  ///   same pixels as around it); the switch's has the large lens's 9pt
+  ///   (the end of its track moves inward under it).
+  /// - Inner refraction half the height, 0.18 of it deep (its glass
+  ///   filter's inputs).
+  /// - A blur near the edge (its glass filter's blur radius 2, with opacity
+  ///   stops out to 10pt in): a 1.25pt gaussian, all of it at the edge and
+  ///   none 10pt in.
+  /// - Its face: black point 0.1 and saturation 1.11 over the tone, with no
+  ///   top shade (inside 10pt from the edge, UIKit's thumb maps every color
+  ///   by one matrix, within 1.1 levels).
+  /// - Dispersion scaled by its height (aberration h / 19, as the large
+  ///   lens's).
+  /// - Its shadow at 0.18 against the large lens's 0.1 (toward a color from
+  ///   its control's tint: see `lensShadowColor`).
+  /// - Its highlight (UIKit's glass highlight): the edge facing down-right
+  ///   lit toward the rim's matrix at 0.43, the edge facing up-left shaded
+  ///   toward UIKit's dark highlight matrix at 0.49, where the large lens
+  ///   lights both alike.
+  const LensOptics.small(double liftedHeight, {double warp = 9})
     : this(
         inner: liftedHeight / 2,
         innerHeight: 0.18 * liftedHeight,
-        // UIKit's blur radius 2 and face black point 0.1 are inputs of its
-        // glass filter that do not show in the lifted thumb's middle (its
-        // backdrop is as sharp and as deep as around it, iOS 26.5): none
-        // here, and the rim at half strength (UIKit's highlight 0.25 is
-        // fainter than the large lens's lighting).
-        blur: 0,
+        blur: 1.25,
+        blurDepth: 10,
         shadow: barShadow * 1.8,
-        faceBlack: 0,
-        rim: 0.5,
+        faceBlack: 0.1,
+        saturation: 1.11,
+        topShade: 0,
+        rim: 0.43,
+        rimShade: 0.49,
+        warp: warp,
+        dispersion: liftedHeight / 70,
       );
 
   /// The tab bar's lens: its inputs as lens_material.glsl has them.
@@ -102,18 +125,15 @@ class LensOptics {
   /// The bar's lens's shadow strength (lens_material.glsl).
   static const double barShadow = 0.1086;
 
-  /// The small lens's blur (sigma, points) for UIKit's blur radius 2 (as
-  /// the glass's frost: 1.74 sigma per unit of radius). UIKit iOS 26.5, to
-  /// confirm.
-  static const double smallBlur = 3.5;
-
   /// The inner refraction's amount and how deep it reaches (points).
   final double inner;
   final double innerHeight;
 
-  /// A gaussian blur (sigma, points) of what the lifted lens reads; none
-  /// at 0.
+  /// A gaussian blur (sigma, points) of what the lifted lens reads near its
+  /// edge: all of it at the edge, less inward, none [blurDepth] points in.
+  /// None when either is 0.
   final double blur;
+  final double blurDepth;
 
   /// The shadow's strength around the lifted lens.
   final double shadow;
@@ -122,8 +142,29 @@ class LensOptics {
   /// white by this much.
   final double faceBlack;
 
+  /// How far the lifted lens spreads the colors it reads from their luma,
+  /// 1 leaving them as they are.
+  final double saturation;
+
+  /// How strongly the lens shades what it reads below its top edge, 1 being
+  /// the bar's lens's.
+  final double topShade;
+
   /// How strongly the rim is lit, 1 being the bar's.
   final double rim;
+
+  /// How strongly the edge facing up-left is shaded (UIKit's small lens's
+  /// highlight); none at 0, where both sides are lit by [rim] (the large
+  /// lens's lighting), else [rim] lights only the side facing down-right.
+  final double rimShade;
+
+  /// How far the lifted lens pushes what it reads outward, toward its edge
+  /// (points, at full lift): UIKit's large lens 9pt, its small lens none.
+  final double warp;
+
+  /// The dispersion near the edge (how far the colors spread and how deep
+  /// it reaches), 1 being the bar's lens's.
+  final double dispersion;
 
   @override
   bool operator ==(Object other) =>
@@ -131,13 +172,31 @@ class LensOptics {
       other.inner == inner &&
       other.innerHeight == innerHeight &&
       other.blur == blur &&
+      other.blurDepth == blurDepth &&
       other.shadow == shadow &&
       other.faceBlack == faceBlack &&
-      other.rim == rim;
+      other.saturation == saturation &&
+      other.topShade == topShade &&
+      other.rim == rim &&
+      other.rimShade == rimShade &&
+      other.warp == warp &&
+      other.dispersion == dispersion;
 
   @override
-  int get hashCode =>
-      Object.hash(inner, innerHeight, blur, shadow, faceBlack, rim);
+  int get hashCode => Object.hash(
+    inner,
+    innerHeight,
+    blur,
+    blurDepth,
+    shadow,
+    faceBlack,
+    saturation,
+    topShade,
+    rim,
+    rimShade,
+    warp,
+    dispersion,
+  );
 }
 
 /// The liquid lens over [child], at [rect] (see the library's contract).
@@ -151,6 +210,7 @@ class LiquidLens extends SingleChildRenderObjectWidget {
     this.indicator = const GlassDecoration(),
     this.decoration = const GlassDecoration(),
     this.optics = LensOptics.bar,
+    this.shadowColor = const Color(0xFF000000),
     this.appearance,
     this.opacity = 1,
     this.backdropKey,
@@ -180,6 +240,11 @@ class LiquidLens extends SingleChildRenderObjectWidget {
 
   /// The lens's own optical inputs: the bar's by default.
   final LensOptics optics;
+
+  /// The color the lifted lens's shadow darkens (or lightens) what is
+  /// around it toward: black for the large lens; for the small one, a gray
+  /// taken from its control's tint (see `lensShadowColor`).
+  final Color shadowColor;
 
   /// The appearance the lens's colors follow. None: the ambient brightness,
   /// not adapting to the backdrop.
@@ -212,6 +277,7 @@ class LiquidLens extends SingleChildRenderObjectWidget {
     indicator: indicator,
     decoration: decoration,
     optics: optics,
+    shadowColor: shadowColor,
     appearance: appearance,
     opacity: opacity,
     backdropKey: backdropKey,
@@ -235,6 +301,7 @@ class LiquidLens extends SingleChildRenderObjectWidget {
       ..indicator = indicator
       ..decoration = decoration
       ..optics = optics
+      ..shadowColor = shadowColor
       ..appearance = appearance
       ..opacity = opacity
       ..backdropKey = backdropKey
@@ -256,6 +323,7 @@ class RenderLiquidLens extends RenderProxyBox {
     required GlassDecoration indicator,
     required GlassDecoration decoration,
     required LensOptics optics,
+    required Color shadowColor,
     required GlassAppearance? appearance,
     required double opacity,
     required BackdropKey? backdropKey,
@@ -271,6 +339,7 @@ class RenderLiquidLens extends RenderProxyBox {
          indicator,
          decoration,
          optics,
+         shadowColor,
          appearance,
          opacity,
          backdropKey,
@@ -288,6 +357,7 @@ class RenderLiquidLens extends RenderProxyBox {
     this._indicator,
     this._decoration,
     this._optics,
+    this._shadowColor,
     this._appearance,
     this._opacity,
     this._backdropKey,
@@ -364,6 +434,15 @@ class RenderLiquidLens extends RenderProxyBox {
   set optics(LensOptics value) {
     if (value != _optics) {
       _optics = value;
+      markNeedsPaint();
+    }
+  }
+
+  Color get shadowColor => _shadowColor;
+  Color _shadowColor;
+  set shadowColor(Color value) {
+    if (value != _shadowColor) {
+      _shadowColor = value;
       markNeedsPaint();
     }
   }
@@ -541,7 +620,17 @@ class RenderLiquidLens extends RenderProxyBox {
         _optics.blur,
         _optics.shadow,
       )
-      ..face.set(_optics.faceBlack, _optics.rim, 0, 0)
+      ..face.set(_optics.faceBlack, _optics.rim, _optics.warp, 0)
+      ..more.set(
+        _optics.saturation,
+        _optics.topShade,
+        _optics.blurDepth,
+        _optics.dispersion,
+      )
+      ..shade.set(_shadowColor.r, _shadowColor.g, _shadowColor.b, 0)
+      // UIKit's small lens's dark highlight matrix (its glass filter's,
+      // light; the lift in dark fitted to its thumb over a dark page).
+      ..rimShade.set(3.436, 0.859, dark ? -0.034 : -1.2906, _optics.rimShade)
       ..setTints(
         decorationTint(
           _indicator,
@@ -635,6 +724,9 @@ class _LensUniforms {
       show = shader.getUniformVec4('uShow'),
       inner = shader.getUniformVec4('uInner'),
       face = shader.getUniformVec4('uFace'),
+      more = shader.getUniformVec4('uMore'),
+      shade = shader.getUniformVec4('uShade'),
+      rimShade = shader.getUniformVec4('uRimShade'),
       tints = shader.getUniformVec4Array('uTints');
 
   final ui.FragmentShader shader;
@@ -646,6 +738,9 @@ class _LensUniforms {
   final ui.UniformVec4Slot show;
   final ui.UniformVec4Slot inner;
   final ui.UniformVec4Slot face;
+  final ui.UniformVec4Slot more;
+  final ui.UniformVec4Slot shade;
+  final ui.UniformVec4Slot rimShade;
   final ui.UniformArray<ui.UniformVec4Slot> tints;
 
   /// The resting pill's and the lifted lens's tints, each at its gradient's

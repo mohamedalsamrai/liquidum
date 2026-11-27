@@ -107,7 +107,8 @@ abstract final class _SliderMetrics {
   /// the thumb (13% over at 0.12s) and falling the moment the finger
   /// leaves, on UIKit's small unlift spring.
   static const (double, double) liftSpring = (800, 31);
-  static const LensOptics optics = LensOptics.small(37);
+  // UIKit's held slider thumb does not warp what it lies over (iOS 26.5).
+  static const LensOptics optics = LensOptics.small(37, warp: 0);
 }
 
 class _GlassSliderState extends State<GlassSlider>
@@ -308,6 +309,7 @@ class _GlassSliderState extends State<GlassSlider>
                     opacity: opacity,
                     color: widget.thumbColor ?? _SliderMetrics.thumbColor,
                     shadows: _SliderMetrics.thumbShadow,
+                    shadowColor: lensShadowColor(active),
                     child: Stack(
                       clipBehavior: Clip.none,
                       children: <Widget>[

@@ -311,6 +311,7 @@ class _GlassSwitchState extends State<GlassSwitch>
                 drift: Offset(_rubber + _flex.drift, 0),
                 opacity: opacity,
                 color: widget.thumbColor ?? _SwitchMetrics.thumbColor,
+                shadowColor: lensShadowColor(on),
                 child: DecoratedBox(
                   decoration: ShapeDecoration(
                     shape: const StadiumBorder(),

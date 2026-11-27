@@ -29,6 +29,7 @@ class ControlLens extends StatelessWidget {
     this.opacity = 1,
     this.color,
     this.shadows,
+    this.shadowColor = const Color(0xFF000000),
     this.child,
   });
 
@@ -57,6 +58,9 @@ class ControlLens extends StatelessWidget {
   /// Drop shadows under the resting thumb.
   final List<BoxShadow>? shadows;
 
+  /// The lifted lens's shadow color (see [lensShadowColor]).
+  final Color shadowColor;
+
   final Widget? child;
 
   @override
@@ -81,6 +85,7 @@ class ControlLens extends StatelessWidget {
       flexScale: flexScale,
       drift: drift,
       optics: optics,
+      shadowColor: shadowColor,
       opacity: opacity,
       indicator: color == null
           ? GlassDecoration(shadows: shadows)
@@ -111,6 +116,22 @@ class _ThumbHole extends CustomClipper<Path> {
   @override
   bool shouldReclip(_ThumbHole oldClipper) => oldClipper.hole != hole;
 }
+
+/// The color a small lens's shadow (a switch's or slider's lifted thumb)
+/// mixes what is around it toward: a gray taken from the control's [tint],
+/// 0.312 + 0.208 x the tint in each channel. Measured around UIKit's held
+/// slider thumb over white, black, a grid, a position code and color
+/// blocks, light and dark (iOS 26.5): (0.312, 0.424, 0.521) for systemBlue,
+/// within 0.3 levels; UIKit's glass filter archives 1 / 0.925 of it (the
+/// slider's (0.3375, 0.4575, 0.5625), the switch's (0.384, 0.516, ..) for
+/// systemGreen). Over white it darkens like a gray shadow, over darker
+/// colors less, over black it lightens.
+Color lensShadowColor(Color tint) => Color.from(
+  alpha: 1,
+  red: 0.312 + 0.208 * tint.r,
+  green: 0.312 + 0.208 * tint.g,
+  blue: 0.312 + 0.208 * tint.b,
+);
 
 /// [color] at [opacity] times its own alpha: a disabled control's track and
 /// labels (its lens dims through [ControlLens.opacity], as the lens may not

@@ -37,8 +37,8 @@ status bar). 0 means identical. Lower is closer to UIKit.
 | Switches at rest | **4.5** | 34.8 |
 | Sliders at rest | **3.8** | 14.6 |
 | Segmented controls at rest | **14.5** | 34.0 |
-| Holding a switch | **17.5** | 31.2 |
-| Holding a slider's thumb | 11.9 | **8.1** |
+| Holding a switch | **10.8** | 31.2 |
+| Holding a slider's thumb | **3.6** | 8.1 |
 | Holding a segment | **13.0** | 22.5 |
 | Alert | **3.9** | 12.1 |
 | Sheet, medium detent | **3.1** | 25.6 |
@@ -49,10 +49,10 @@ The rest scenes for controls are over color blocks. Over white and in dark
 mode, the means were 10.1 and 9.6 for Liquidum and 32.2 and 33.7 for
 liquid_glass_widgets.
 
-Liquidum 1.0.0 scored 25.1 for the buttons and 38.9 for the menu, from two
-bugs this comparison found (see
-[Fixed in Liquidum 1.0.1](#fixed-in-liquidum-101)). The other scenes are
-the same in both versions.
+Liquidum 1.0.0 scored 25.1 for the buttons, 38.9 for the menu, 17.5
+holding a switch and 11.9 holding a slider's thumb, from problems this
+comparison found (see [Fixed in Liquidum 1.0.1](#fixed-in-liquidum-101)).
+The other scenes are the same in both versions.
 
 The numbers count shape, position and color together. A switch drawn
 2pt smaller counts as a difference, just as a wrong tint does.
@@ -112,8 +112,9 @@ The numbers count shape, position and color together. A switch drawn
 - UIKit ignores a switch's and a slider's thumb color. Both packages honor
   it, so the yellow thumbs differ from UIKit on purpose. They aren't counted
   in the means.
-- Holding a slider's thumb, liquid_glass_widgets is closer to UIKit than
-  Liquidum, whose lens bends the backdrop more at its ends.
+- Liquidum 1.0.0's held thumbs were further from UIKit (17.5 for the
+  switch, 11.9 for the slider, behind liquid_glass_widgets' 8.1). 1.0.1
+  fixes that (see [Fixed in Liquidum 1.0.1](#fixed-in-liquidum-101)).
 
 ## Alert
 
@@ -168,7 +169,7 @@ no arrow.
 
 ## Fixed in Liquidum 1.0.1
 
-This comparison turned up two Liquidum bugs, fixed in 1.0.1:
+This comparison turned up three Liquidum problems, fixed in 1.0.1:
 
 - **Text buttons were 4pt too tall in English.** UIKit's medium text button
   is 34.33pt tall in English and 38.33pt in Arabic, whose system font has a
@@ -181,6 +182,22 @@ This comparison turned up two Liquidum bugs, fixed in 1.0.1:
   menu fits neither from the button's left edge nor from its right edge,
   UIKit centers it on the button. Liquidum 1.0.0 pushed it against the
   screen's margin; 1.0.1 centers it.
+- **The held switch and slider thumbs were off.** Their lens used the tab
+  bar lens's optics. Measured on UIKit's held slider thumb over a grid, a
+  position code, color blocks, white and a dark page, UIKit's small lens:
+  - leaves what is under the slider's thumb in place, where Liquidum's
+    pinched the track toward the middle (the switch's thumb does warp, as
+    the tab bar's lens does);
+  - lifts black to 0.1 and saturates colors 1.11 times, blurs only near its
+    edge, and spreads colors at its edge by its own size, not the tab
+    bar's;
+  - shades its upper-left edge and lights its lower-right one, where
+    Liquidum lit both;
+  - casts a gray shadow tinted by the control's color rather than a black
+    one, so on a dark page it shows as a faint glow.
+
+  Liquidum 1.0.1 does the same: 3.6 from UIKit for the held slider (was
+  11.9) and 10.8 for the held switch (was 17.5).
 
 ## Limits
 

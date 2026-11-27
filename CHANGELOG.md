@@ -1,6 +1,6 @@
 ## 1.0.1
 
-Two fixes found by comparing Liquidum and liquid_glass_widgets against
+Three fixes found by comparing Liquidum and liquid_glass_widgets against
 UIKit ([doc/comparison/liquid-glass-widgets](doc/comparison/liquid-glass-widgets)).
 
 * Fix: a `GlassButton` with a label was 4pt too tall in English. Its
@@ -12,6 +12,13 @@ UIKit ([doc/comparison/liquid-glass-widgets](doc/comparison/liquid-glass-widgets
 * Fix: a `GlassButton` or `GlassBarItem` menu that fits neither from the
   button's left edge nor from its right edge is now centered on the button,
   as UIKit's. Before, it was pushed against the screen's left margin.
+* Fix: the held thumbs of `GlassSwitch` and `GlassSlider` now look like
+  UIKit's, measured on iOS 26.5 (the held slider went from 11.9 to 3.6
+  levels from UIKit, the held switch from 17.5 to 10.8). The slider's lens
+  no longer pinches the track under it. Both lenses lift black and
+  saturate colors as UIKit's do, blur only near their edge, shade their
+  upper-left edge and light their lower-right one, and cast a gray shadow
+  tinted by the control's color instead of a black one.
 
 ## 1.0.0
 

@@ -148,17 +148,22 @@ vec2 innerSourceWith(vec2 p, float inner, float height) {
 }
 
 // The warp: from q, where the lens looks below it, pushed outward by up to
-// 9pt at full lift, within the lens's bounds.
-vec2 warpSource(vec2 q, float lift) {
+// `warp` points at full lift, within the lens's bounds.
+vec2 warpSourceBy(vec2 q, float lift, float warp) {
   vec2 r = q;
   if (stage(kWarpStage)) {
     float k = uPass.z * uOptics.y;
     float depth = max(-capsule(q, uLens), 0.0);
-    r += outward(q, uLens, uPass.w) * kWarp * k * lift *
+    r += outward(q, uLens, uPass.w) * warp * k * lift *
          sag(depth, kWarpHeight * k);
   }
   vec4 t = lensTexels();
   return clamp(r, t.xy, t.zw);
+}
+
+// The large lens's warp (the tab bar's): up to 9pt.
+vec2 warpSource(vec2 q, float lift) {
+  return warpSourceBy(q, lift, kWarp);
 }
 
 vec2 lensSource(vec2 p, float lift) {

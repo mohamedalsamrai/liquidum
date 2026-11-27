@@ -430,4 +430,94 @@ void main() {
       handle.dispose();
     });
   });
+
+  // The held thumbs' lenses, as measured on UIKit's (iOS 26.5): see
+  // LensOptics.small and lensShadowColor.
+  group('Held thumbs', () {
+    RenderLiquidLens lens(WidgetTester tester) =>
+        tester.renderObject<RenderLiquidLens>(find.byType(LiquidLens));
+
+    void expectColor(Color c, double r, double g, double b) {
+      expect(c.r, closeTo(r, 0.002));
+      expect(c.g, closeTo(g, 0.002));
+      expect(c.b, closeTo(b, 0.002));
+    }
+
+    testWidgets('the slider\'s lens leaves the track in place, with UIKit\'s '
+        'face, highlight and tinted shadow', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        app(
+          SizedBox(
+            width: 237,
+            child: GlassSlider(value: 0.4, onChanged: (_) {}),
+          ),
+        ),
+      );
+      final LensOptics o = lens(tester).optics;
+      // UIKit's held slider thumb shows the backdrop pixel for pixel: no
+      // warp (the tab bar's lens pushes it out by 9pt).
+      expect(o.warp, 0);
+      expect(o.faceBlack, 0.1);
+      expect(o.saturation, 1.11);
+      expect(o.topShade, 0);
+      expect(o.blur, 1.25);
+      expect(o.blurDepth, 10);
+      expect(o.rimShade, greaterThan(0));
+      expect(o.dispersion, closeTo(37 / 70, 1e-9));
+      // The shadow UIKit casts around it for systemBlue: (0.312, 0.424,
+      // 0.521), not black.
+      expectColor(lens(tester).shadowColor, 0.312, 0.4239, 0.520);
+
+      await tester.pumpWidget(
+        app(
+          SizedBox(
+            width: 237,
+            child: GlassSlider(
+              value: 0.4,
+              onChanged: (_) {},
+              activeColor: const Color(0xFFFF0000),
+            ),
+          ),
+        ),
+      );
+      expectColor(lens(tester).shadowColor, 0.520, 0.312, 0.312);
+    });
+
+    testWidgets('the switch\'s lens warps as the large one does, with a '
+        'shadow from its on color', (WidgetTester tester) async {
+      await tester.pumpWidget(app(GlassSwitch(value: true, onChanged: (_) {})));
+      final LensOptics o = lens(tester).optics;
+      expect(o.warp, 9);
+      expect(o.faceBlack, 0.1);
+      expect(o.rimShade, greaterThan(0));
+      expect(o.dispersion, closeTo(38.33 / 70, 1e-9));
+      // systemGreen (52, 199, 89).
+      expectColor(
+        lens(tester).shadowColor,
+        0.312 + 0.208 * 52 / 255,
+        0.312 + 0.208 * 199 / 255,
+        0.312 + 0.208 * 89 / 255,
+      );
+    });
+
+    testWidgets('the segmented control keeps the large lens', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        app(
+          GlassSegmentedControl<int>(
+            children: const <int, Widget>{0: Text('One'), 1: Text('Two')},
+            groupValue: 0,
+            onValueChanged: (_) {},
+          ),
+        ),
+      );
+      final RenderLiquidLens l = lens(tester);
+      expect(l.optics.warp, 9);
+      expect(l.optics.rimShade, 0);
+      expect(l.optics.saturation, 1);
+      expect(l.optics.dispersion, 1);
+      expect(l.shadowColor, const Color(0xFF000000));
+    });
+  });
 }
