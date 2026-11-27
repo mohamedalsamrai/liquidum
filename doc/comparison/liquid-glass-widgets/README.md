@@ -11,7 +11,7 @@ harness is in [harness/](harness/) and is easy to rerun.
 | | Version | Setup |
 |---|---|---|
 | UIKit | iOS 26.5 | Native views in the same app: `UITabBar`, `UIGlassEffect`, `UIButton` glass configurations, `UISwitch`, `UISlider`, `UISegmentedControl`, `UIAlertController`, sheet and popover presentations, `UIMenu` |
-| Liquidum | 1.0.1 | Defaults |
+| Liquidum | 1.0.2 | Defaults |
 | liquid_glass_widgets | 1.21.0 | As its README says: `LiquidGlassWidgets.initialize()` and `LiquidGlassWidgets.wrap()`, with `GlassThemeData.ios26()` (see [Limits](#limits)). Default sizes, colors and quality. The tab bar is in a `GlassScaffold`. |
 
 Everything was captured on 2026-11-26 on the iPhone 17 Pro Max simulator
@@ -49,10 +49,11 @@ The rest scenes for controls are over color blocks. Over white and in dark
 mode, the means were 10.1 and 9.6 for Liquidum and 32.2 and 33.7 for
 liquid_glass_widgets.
 
-Liquidum 1.0.0 scored 25.1 for the buttons, 38.9 for the menu, 17.5
-holding a switch and 11.9 holding a slider's thumb, from problems this
-comparison found (see [Fixed in Liquidum 1.0.1](#fixed-in-liquidum-101)).
-The other scenes are the same in both versions.
+Liquidum 1.0.0 scored 25.1 for the buttons and 38.9 for the menu, and
+1.0.1 scored 17.5 holding a switch and 11.9 holding a slider's thumb, from
+problems this comparison found (see
+[Fixed since Liquidum 1.0.0](#fixed-since-liquidum-100)). The other scenes are the
+same in every version.
 
 The numbers count shape, position and color together. A switch drawn
 2pt smaller counts as a difference, just as a wrong tint does.
@@ -97,7 +98,8 @@ The numbers count shape, position and color together. A switch drawn
   `tintColor` would change that. It has no clear style for buttons either;
   the third row shows its regular glass.
 - Liquidum 1.0.0's text buttons were 4pt taller than UIKit's in English.
-  1.0.1 fixes that (see [Fixed in Liquidum 1.0.1](#fixed-in-liquidum-101)).
+  1.0.1 fixes that (see
+  [Fixed since Liquidum 1.0.0](#fixed-since-liquidum-100)).
 
 ## Switches, sliders and segmented controls
 
@@ -112,9 +114,9 @@ The numbers count shape, position and color together. A switch drawn
 - UIKit ignores a switch's and a slider's thumb color. Both packages honor
   it, so the yellow thumbs differ from UIKit on purpose. They aren't counted
   in the means.
-- Liquidum 1.0.0's held thumbs were further from UIKit (17.5 for the
-  switch, 11.9 for the slider, behind liquid_glass_widgets' 8.1). 1.0.1
-  fixes that (see [Fixed in Liquidum 1.0.1](#fixed-in-liquidum-101)).
+- Liquidum 1.0.1's held thumbs were further from UIKit (17.5 for the
+  switch, 11.9 for the slider, behind liquid_glass_widgets' 8.1). 1.0.2
+  fixes that (see [Fixed since Liquidum 1.0.0](#fixed-since-liquidum-100)).
 
 ## Alert
 
@@ -145,9 +147,9 @@ no arrow.
 ![Pull-down menu](10-menu.jpg)
 
 - From a button in the middle of the screen, UIKit centers the menu on the
-  button, and so does Liquidum 1.0.1. Liquidum 1.0.0 put it against the
-  screen's left margin (see
-  [Fixed in Liquidum 1.0.1](#fixed-in-liquidum-101)).
+  button, and so does Liquidum since 1.0.1. Liquidum 1.0.0 put it against
+  the screen's left margin (see
+  [Fixed since Liquidum 1.0.0](#fixed-since-liquidum-100)).
 - liquid_glass_widgets' menu is 200pt wide, with taller rows and clearer
   glass. UIKit's is 250pt wide.
 
@@ -167,24 +169,26 @@ no arrow.
 - **Dependencies.** Neither depends on anything but Flutter.
   liquid_glass_widgets includes a small iOS plugin.
 
-## Fixed in Liquidum 1.0.1
+## Fixed since Liquidum 1.0.0
 
-This comparison turned up three Liquidum problems, fixed in 1.0.1:
+This comparison turned up three Liquidum problems, two fixed in 1.0.1 and
+one in 1.0.2:
 
-- **Text buttons were 4pt too tall in English.** UIKit's medium text button
-  is 34.33pt tall in English and 38.33pt in Arabic, whose system font has a
-  taller line. Liquidum's heights had been measured with the simulator in
-  Arabic. UIKit follows the device's language, measured here in 39
-  languages: 4pt taller in Arabic, Persian and Vietnamese, 6pt in Thai and
-  Hindi, 9pt in Urdu, for example. Liquidum 1.0.1 does the same, and
-  matches UIKit to the pixel in English, Arabic, Thai and Urdu.
-- **A pull-down menu from the middle of the screen was misplaced.** When the
-  menu fits neither from the button's left edge nor from its right edge,
-  UIKit centers it on the button. Liquidum 1.0.0 pushed it against the
-  screen's margin; 1.0.1 centers it.
-- **The held switch and slider thumbs were off.** Their lens used the tab
-  bar lens's optics. Measured on UIKit's held slider thumb over a grid, a
-  position code, color blocks, white and a dark page, UIKit's small lens:
+- **Text buttons were 4pt too tall in English (fixed in 1.0.1).** UIKit's
+  medium text button is 34.33pt tall in English and 38.33pt in Arabic, whose
+  system font has a taller line. Liquidum's heights had been measured with
+  the simulator in Arabic. UIKit follows the device's language, measured
+  here in 39 languages: 4pt taller in Arabic, Persian and Vietnamese, 6pt in
+  Thai and Hindi, 9pt in Urdu, for example. Liquidum 1.0.1 does the same,
+  and matches UIKit to the pixel in English, Arabic, Thai and Urdu.
+- **A pull-down menu from the middle of the screen was misplaced (fixed in
+  1.0.1).** When the menu fits neither from the button's left edge nor from
+  its right edge, UIKit centers it on the button. Liquidum 1.0.0 pushed it
+  against the screen's margin; 1.0.1 centers it.
+- **The held switch and slider thumbs were off (fixed in 1.0.2).** Their
+  lens used the tab bar lens's optics. Measured on UIKit's held slider
+  thumb over a grid, a position code, color blocks, white and a dark page,
+  UIKit's small lens:
   - leaves what is under the slider's thumb in place, where Liquidum's
     pinched the track toward the middle (the switch's thumb does warp, as
     the tab bar's lens does);
@@ -196,7 +200,7 @@ This comparison turned up three Liquidum problems, fixed in 1.0.1:
   - casts a gray shadow tinted by the control's color rather than a black
     one, so on a dark page it shows as a faint glow.
 
-  Liquidum 1.0.1 does the same: 3.6 from UIKit for the held slider (was
+  Liquidum 1.0.2 does the same: 3.6 from UIKit for the held slider (was
   11.9) and 10.8 for the held switch (was 17.5).
 
 ## Limits
