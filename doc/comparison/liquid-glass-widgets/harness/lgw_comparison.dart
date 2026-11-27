@@ -10,14 +10,16 @@
 // (`LiquidGlassWidgets.initialize()`, `LiquidGlassWidgets.wrap()`), with its
 // iOS 26 theme (`GlassThemeData.ios26()`) unless `theme=ios27` (the
 // package's default) is given; widgets keep their default sizes and quality
-// unless `premium` asks for GlassQuality.premium on every widget.
+// unless `premium` asks for GlassQuality.premium on every widget, the tab
+// bar too (its lifted lens bends the backdrop only at that quality).
 //
 //   present kind=alert|actionsheet|sheet|popover [style=dark] [bg=<bg>]
 //
 // is the research catalog's presentation page, as menus_comparison.dart's
 // (44pt blocks, gray "Show" and "Anchor" labels, the anchor 100 x 44 at
 // 170,400), with the package's GlassDialog (Title, A message; OK, Delete,
-// Cancel, in UIKit's order), showGlassActionSheet (OK, Delete; Cancel),
+// Cancel, in UIKit's order), showGlassConfirmationDialog without a source
+// (OK, Delete; Cancel),
 // GlassModalSheet.show (a "Sheet" headline at 24,24) or a GlassPopover on the
 // anchor (240 x 160, "Popover" at 20,20), shown 0.5s after the first frame.
 //
@@ -177,6 +179,7 @@ class _AppState extends State<_App> {
                       ],
                       selectedIndex: _selected,
                       onTabSelected: (int i) => setState(() => _selected = i),
+                      quality: widget.quality,
                     )
                   : null,
               body: widget.shapes == null
@@ -490,15 +493,15 @@ class _PresentState extends State<_Present> {
           ],
         );
       case 'actionsheet':
-        lgw.showGlassActionSheet<void>(
+        lgw.showGlassConfirmationDialog<void>(
           context: context,
           title: 'Title',
           message: 'A message',
-          actions: <lgw.GlassActionSheetAction>[
-            lgw.GlassActionSheetAction(label: 'OK', onPressed: none),
-            lgw.GlassActionSheetAction(
+          actions: <lgw.GlassConfirmationDialogAction>[
+            lgw.GlassConfirmationDialogAction(label: 'OK', onPressed: none),
+            lgw.GlassConfirmationDialogAction(
               label: 'Delete',
-              style: lgw.GlassActionSheetStyle.destructive,
+              isDestructive: true,
               onPressed: none,
             ),
           ],

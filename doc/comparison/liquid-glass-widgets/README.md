@@ -12,9 +12,9 @@ harness is in [harness/](harness/) and is easy to rerun.
 |---|---|---|
 | UIKit | iOS 26.5 | Native views in the same app: `UITabBar`, `UIGlassEffect`, `UIButton` glass configurations, `UISwitch`, `UISlider`, `UISegmentedControl`, `UIAlertController`, sheet and popover presentations, `UIMenu` |
 | Liquidum | 1.0.2 | Defaults |
-| liquid_glass_widgets | 1.21.0 | As its README says: `LiquidGlassWidgets.initialize()` and `LiquidGlassWidgets.wrap()`, with `GlassThemeData.ios26()` (see [Limits](#limits)). Default sizes, colors and quality. The tab bar is in a `GlassScaffold`. |
+| liquid_glass_widgets | 1.22.0 | As its README says: `LiquidGlassWidgets.initialize()` and `LiquidGlassWidgets.wrap()`. Default sizes, colors and quality, except: `GlassThemeData.ios26()` (see [Limits](#limits)); the buttons take UIKit's heights and padding (see [Buttons](#buttons)); the tab bar shows UIKit's SF Symbols in its default 24pt icon box; tinted widgets take UIKit's tint. The tab bar is in a `GlassScaffold`, and was also run with `quality: GlassQuality.premium` (see [Tab bar](#tab-bar)). |
 
-Everything was captured on 2026-11-26 on the iPhone 17 Pro Max simulator
+Everything was captured on 2026-11-27 on the iPhone 17 Pro Max simulator
 (iOS 26.5) with Flutter 3.47.8 and Impeller on Metal, with the app in English.
 
 ## Results
@@ -29,11 +29,11 @@ status bar). 0 means identical. Lower is closer to UIKit.
 | Tab bar over white | **13.5** | 59.0 |
 | Tab bar, dark mode, over color blocks | **11.5** | 73.5 |
 | Tab bar, dark mode, over a dark page | **11.6** | 50.2 |
-| Tab bar, holding a tab | **10.9** | 47.0 |
+| Tab bar, holding a tab | **10.9** | 47.9 |
 | Glass shapes over color blocks | **3.5** | 27.0 |
 | Glass shapes over white | **0.9** | 4.6 |
 | Glass shapes, dark mode | **5.5** | 71.5 |
-| Glass buttons | **12.7** | 41.7 |
+| Glass buttons | **12.5** | 41.7 |
 | Switches at rest | **4.5** | 34.8 |
 | Sliders at rest | **3.8** | 14.6 |
 | Segmented controls at rest | **14.5** | 34.0 |
@@ -43,20 +43,39 @@ status bar). 0 means identical. Lower is closer to UIKit.
 | Alert | **3.9** | 12.1 |
 | Sheet, medium detent | **3.1** | 25.6 |
 | Popover | **2.8** | 30.5 |
-| Pull-down menu | **12.8** | 29.9 |
+| Pull-down menu | **20.4** | 30.7 |
 
 The rest scenes for controls are over color blocks. Over white and in dark
 mode, the means were 10.1 and 9.6 for Liquidum and 32.2 and 33.7 for
 liquid_glass_widgets.
 
-Liquidum 1.0.0 scored 25.1 for the buttons and 38.9 for the menu, and
-1.0.1 scored 17.5 holding a switch and 11.9 holding a slider's thumb, from
-problems this comparison found (see
-[Fixed since Liquidum 1.0.0](#fixed-since-liquidum-100)). The other scenes are the
-same in every version.
-
 The numbers count shape, position and color together. A switch drawn
 2pt smaller counts as a difference, just as a wrong tint does.
+
+### Since the run with liquid_glass_widgets 1.21.0
+
+The previous version of this page measured liquid_glass_widgets 1.21.0,
+mostly from captures made on 2026-11-26. This run, with the same scenes,
+touches and scripts, differs in these places:
+
+- **Holding a tab.** liquid_glass_widgets 1.22.0's lifted lens now bends
+  what is under it, with optics read from UIKit. Its score went from 47.0
+  to 47.9. The lens is still larger than UIKit's, and the selected tab is
+  still black.
+- **Disabled buttons.** liquid_glass_widgets 1.22.0 keeps the glass of
+  disabled buttons on Impeller. Its disabled glass button got closer to
+  UIKit (19.4 to 12.5) and its disabled prominent button further (16.1 to
+  23.8). The buttons scene's mean stayed at 41.7.
+- **UIKit itself.** Two of UIKit's widgets came out differently in this run,
+  which moved the scores of both packages:
+  - The pull-down menu landed 2.7pt higher (see
+    [Pull-down menu](#pull-down-menu)). Liquidum's score went from 12.8 to
+    20.4 and liquid_glass_widgets' from 29.9 to 30.7.
+  - The red-tinted glass button showed more of the colors behind it.
+    Liquidum's buttons mean went from 12.7 to 12.5.
+
+No other scene changed by more than 0.1 on either side. liquid_glass_widgets
+1.22.0 didn't get closer to UIKit in any scene's score.
 
 ## Tab bar
 
@@ -69,7 +88,21 @@ The numbers count shape, position and color together. A switch drawn
 - The selected tab uses the label color rather than the tint, so it is black
   where UIKit's is blue. Its `selectedIconColor` and `selectedLabelColor`
   change that.
-- Holding a tab, its lens is larger than UIKit's.
+- Holding a tab, its lens is larger than UIKit's. Since 1.22.0 the lens
+  bends what is under it, which needs Impeller and `GlassQuality.premium`.
+
+`GlassTabBar.bottom` uses `GlassQuality.premium` when it isn't given a
+quality, so the new lens is on at the defaults. Every tab bar scene was run
+twice, once at the defaults and once with `quality: GlassQuality.premium`.
+The two gave the same pixels:
+
+| Scene | Defaults | `GlassQuality.premium` |
+|---|---:|---:|
+| Over color blocks | 43.0 | 43.0 |
+| Over white | 59.0 | 59.0 |
+| Dark mode, over color blocks | 73.5 | 73.5 |
+| Dark mode, over a dark page | 50.2 | 50.2 |
+| Holding a tab | 47.9 | 47.9 |
 
 ## Glass
 
@@ -97,9 +130,6 @@ The numbers count shape, position and color together. A switch drawn
 - Its prominent style is white glass where UIKit's is tinted blue. A
   `tintColor` would change that. It has no clear style for buttons either;
   the third row shows its regular glass.
-- Liquidum 1.0.0's text buttons were 4pt taller than UIKit's in English.
-  1.0.1 fixes that (see
-  [Fixed since Liquidum 1.0.0](#fixed-since-liquidum-100)).
 
 ## Switches, sliders and segmented controls
 
@@ -114,25 +144,24 @@ The numbers count shape, position and color together. A switch drawn
 - UIKit ignores a switch's and a slider's thumb color. Both packages honor
   it, so the yellow thumbs differ from UIKit on purpose. They aren't counted
   in the means.
-- Liquidum 1.0.1's held thumbs were further from UIKit (17.5 for the
-  switch, 11.9 for the slider, behind liquid_glass_widgets' 8.1). 1.0.2
-  fixes that (see [Fixed since Liquidum 1.0.0](#fixed-since-liquidum-100)).
 
 ## Alert
 
 ![Alert](7-alert.jpg)
 
 All three have the same size and layout. liquid_glass_widgets' glass is
-less frosted, so more of the colors behind it show through. Without a source view, UIKit
-26.5 shows an action sheet as this same alert, and so do both packages.
+less frosted, so more of the colors behind it show through. Without a source
+view, UIKit 26.5 shows an action sheet as this same alert. Liquidum does the
+same, and so does liquid_glass_widgets' `showGlassConfirmationDialog`, which
+replaces `showGlassActionSheet` in 1.22.0.
 
 ## Sheet
 
 ![Sheet](8-sheet.jpg)
 
 UIKit's medium detent starts 451pt down the screen. liquid_glass_widgets'
-starts at 525pt (45% of the screen) and shows a grabber, which UIKit shows
-only when asked.
+`GlassModalSheet` starts at 525pt (45% of the screen) and shows a grabber,
+which UIKit shows only when asked.
 
 ## Popover
 
@@ -147,9 +176,13 @@ no arrow.
 ![Pull-down menu](10-menu.jpg)
 
 - From a button in the middle of the screen, UIKit centers the menu on the
-  button, and so does Liquidum since 1.0.1. Liquidum 1.0.0 put it against
-  the screen's left margin (see
-  [Fixed since Liquidum 1.0.0](#fixed-since-liquidum-100)).
+  button, and so does Liquidum.
+- UIKit doesn't always put the menu at the same height. Here its top was
+  2.7pt above the button's top. In five runs of the same tap (one on
+  2026-11-26, four on 2026-11-27) it landed there three times and level
+  with the button twice. Liquidum puts it level with the button every
+  time. Against a run where UIKit did the same, Liquidum scores 12.8
+  and liquid_glass_widgets 29.9. Two of UIKit's own runs differ by 17.5.
 - liquid_glass_widgets' menu is 200pt wide, with taller rows and clearer
   glass. UIKit's is 250pt wide.
 
@@ -171,8 +204,9 @@ no arrow.
 
 ## Fixed since Liquidum 1.0.0
 
-This comparison turned up three Liquidum problems, two fixed in 1.0.1 and
-one in 1.0.2:
+The first run of this comparison, on 2026-11-26, turned up three Liquidum
+problems. Two were fixed in 1.0.1 and one in 1.0.2. The scores below are
+from that run.
 
 - **Text buttons were 4pt too tall in English (fixed in 1.0.1).** UIKit's
   medium text button is 34.33pt tall in English and 38.33pt in Arabic, whose
@@ -180,11 +214,13 @@ one in 1.0.2:
   the simulator in Arabic. UIKit follows the device's language, measured
   here in 39 languages: 4pt taller in Arabic, Persian and Vietnamese, 6pt in
   Thai and Hindi, 9pt in Urdu, for example. Liquidum 1.0.1 does the same,
-  and matches UIKit to the pixel in English, Arabic, Thai and Urdu.
+  and matches UIKit to the pixel in English, Arabic, Thai and Urdu. The
+  buttons scene went from 25.1 to 12.7.
 - **A pull-down menu from the middle of the screen was misplaced (fixed in
   1.0.1).** When the menu fits neither from the button's left edge nor from
   its right edge, UIKit centers it on the button. Liquidum 1.0.0 pushed it
-  against the screen's margin; 1.0.1 centers it.
+  against the screen's margin; 1.0.1 centers it. The menu scene went from
+  38.9 to 12.8.
 - **The held switch and slider thumbs were off (fixed in 1.0.2).** Their
   lens used the tab bar lens's optics. Measured on UIKit's held slider
   thumb over a grid, a position code, color blocks, white and a dark page,
@@ -200,8 +236,8 @@ one in 1.0.2:
   - casts a gray shadow tinted by the control's color rather than a black
     one, so on a dark page it shows as a faint glow.
 
-  Liquidum 1.0.2 does the same: 3.6 from UIKit for the held slider (was
-  11.9) and 10.8 for the held switch (was 17.5).
+  Liquidum 1.0.2 does the same. The held slider went from 11.9 to 3.6
+  (liquid_glass_widgets: 8.1), and the held switch from 17.5 to 10.8.
 
 ## Limits
 
@@ -234,8 +270,14 @@ point.
   [menus_comparison.dart](../../../example/lib/menus_comparison.dart).
 - liquid_glass_widgets' side is
   [harness/lgw_comparison.dart](harness/lgw_comparison.dart). To run it, add
-  `liquid_glass_widgets: 1.21.0` to `example/pubspec.yaml` and copy the file
+  `liquid_glass_widgets: 1.22.0` to `example/pubspec.yaml` and copy the file
   to `example/lib/`.
+- Held scenes were screenshotted about every 0.6s during the touch.
+  [harness/lgwpick.py](harness/lgwpick.py) picks the frame the same way on
+  every side: four frames after the widget first changes, before the touch
+  ends.
 - [harness/lgwcmp.py](harness/lgwcmp.py) finds each widget's area (where the
   screenshot differs from the bare background, on either side) and computes
   the RMS difference from UIKit over it.
+  [harness/lgwdoc.py](harness/lgwdoc.py) makes the images on this page from
+  the screenshots and those numbers.
