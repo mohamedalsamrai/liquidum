@@ -1,3 +1,15 @@
+## 1.0.3 (unreleased)
+
+A fix found by measuring Liquidum's navigation bars and toolbars against
+UIKit ([doc/comparison/liquid-glass-widgets](doc/comparison/liquid-glass-widgets)).
+
+* Fix: a toolbar's flexible spaces now share its free width equally, as
+  UIKit's do, when more than one item or group sits between the first and
+  the last, or when the one between them is a group of items. Before, the
+  items' centers were spread evenly across the bar, 8pt off UIKit's with
+  four icons and up to 17pt off with items of different widths. A single
+  item alone between the ends stays centered on the bar, as in UIKit.
+
 ## 1.0.2
 
 One more fix found by comparing Liquidum and liquid_glass_widgets against

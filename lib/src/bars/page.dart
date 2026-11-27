@@ -1670,6 +1670,7 @@ class _Toolbar extends StatelessWidget {
       child: CustomMultiChildLayout(
         delegate: _ToolbarLayout(
           count: segments.length,
+          centerMiddle: segments.length == 3 && segments[1].length == 1,
           textDirection: Directionality.of(context),
         ),
         children: children,
@@ -1678,14 +1679,24 @@ class _Toolbar extends StatelessWidget {
   }
 }
 
-/// UIKit's toolbar: with no spaces, everything centered; with spaces, the
-/// first segment at the start, the last at the end, and those between with
-/// their centers evenly across the bar (one alone in its middle), kept
-/// clear of their neighbors.
+/// UIKit's toolbar (iOS 26.5): with no spaces, everything centered; with
+/// spaces, the first segment at the start and the last at the end. A single
+/// item alone between them is centered on the bar (kept clear of its
+/// neighbors); otherwise the spaces share the rest of the width equally, as
+/// flexible spaces do. Measured with icons, text items and groups between
+/// ends of different widths.
 class _ToolbarLayout extends MultiChildLayoutDelegate {
-  _ToolbarLayout({required this.count, required this.textDirection});
+  _ToolbarLayout({
+    required this.count,
+    required this.centerMiddle,
+    required this.textDirection,
+  });
 
   final int count;
+
+  /// Whether the one segment between the ends is a single item, which
+  /// UIKit centers on the bar.
+  final bool centerMiddle;
   final TextDirection textDirection;
 
   @override
@@ -1697,14 +1708,21 @@ class _ToolbarLayout extends MultiChildLayoutDelegate {
     final List<double> xs = List<double>.filled(count, 0);
     if (count == 1) {
       xs[0] = (size.width - sizes[0].width) / 2;
+    } else if (centerMiddle) {
+      xs[2] = size.width - sizes[2].width;
+      xs[1] = math.max(
+        sizes[0].width,
+        math.min((size.width - sizes[1].width) / 2, xs[2] - sizes[1].width),
+      );
     } else {
-      xs[0] = 0;
-      xs[count - 1] = size.width - sizes[count - 1].width;
-      var floor = sizes[0].width;
-      for (var i = 1; i < count - 1; i++) {
-        final double center = size.width * i / (count - 1);
-        xs[i] = math.max(floor, center - sizes[i].width / 2);
-        floor = xs[i] + sizes[i].width;
+      final double rest =
+          size.width -
+          sizes.fold<double>(0, (double sum, Size s) => sum + s.width);
+      final double gap = math.max(0.0, rest / (count - 1));
+      var x = 0.0;
+      for (var i = 0; i < count; i++) {
+        xs[i] = x;
+        x += sizes[i].width + gap;
       }
     }
     for (var i = 0; i < count; i++) {
@@ -1717,7 +1735,9 @@ class _ToolbarLayout extends MultiChildLayoutDelegate {
 
   @override
   bool shouldRelayout(_ToolbarLayout oldDelegate) =>
-      oldDelegate.count != count || oldDelegate.textDirection != textDirection;
+      oldDelegate.count != count ||
+      oldDelegate.centerMiddle != centerMiddle ||
+      oldDelegate.textDirection != textDirection;
 }
 
 /// A toolbar group's glass: a 48pt circle for a lone icon, else a capsule

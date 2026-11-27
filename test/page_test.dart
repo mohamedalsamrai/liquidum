@@ -71,6 +71,83 @@ void main() {
     expect(padding.bottom, 76);
   });
 
+  testWidgets('flexible spaces share the toolbar as UIKit does', (
+    WidgetTester tester,
+  ) async {
+    GlassBarItem icon(IconData data) =>
+        GlassBarItem(icon: data, onPressed: () {});
+    Future<List<Rect>> toolbar(List<GlassBarItem> items) async {
+      await pump(
+        tester,
+        GlassPage(
+          title: 'List',
+          toolbar: items,
+          child: const SizedBox.expand(),
+        ),
+      );
+      return glass(tester).where((Rect r) => r.top == 880).toList()
+        ..sort((Rect a, Rect b) => a.left.compareTo(b.left));
+    }
+
+    // More than one segment between the ends: the spaces are equal (UIKit's
+    // four icons, centers 112pt apart), with a group of two at the start
+    // too.
+    for (final List<GlassBarItem> items in <List<GlassBarItem>>[
+      <GlassBarItem>[
+        icon(CupertinoIcons.trash),
+        const GlassBarItem.space(),
+        icon(CupertinoIcons.folder),
+        const GlassBarItem.space(),
+        icon(CupertinoIcons.share),
+        const GlassBarItem.space(),
+        icon(CupertinoIcons.add),
+      ],
+      <GlassBarItem>[
+        icon(CupertinoIcons.trash),
+        icon(CupertinoIcons.folder),
+        const GlassBarItem.space(),
+        icon(CupertinoIcons.share),
+        const GlassBarItem.space(),
+        icon(CupertinoIcons.add),
+        const GlassBarItem.space(),
+        icon(CupertinoIcons.ellipsis),
+      ],
+    ]) {
+      final List<Rect> rects = await toolbar(items);
+      expect(rects.length, 4);
+      expect(rects.first.left, 28);
+      expect(rects.last.right, 412);
+      final double gap = rects[1].left - rects[0].right;
+      for (var i = 2; i < rects.length; i++) {
+        expect(rects[i].left - rects[i - 1].right, closeTo(gap, 0.01));
+      }
+    }
+    expect(
+      (await toolbar(<GlassBarItem>[
+        icon(CupertinoIcons.trash),
+        const GlassBarItem.space(),
+        icon(CupertinoIcons.folder),
+        const GlassBarItem.space(),
+        icon(CupertinoIcons.share),
+        const GlassBarItem.space(),
+        icon(CupertinoIcons.add),
+      ])).map((Rect r) => r.left),
+      <double>[28, 140, 252, 364],
+    );
+
+    // One item alone between the ends: centered on the bar, even between a
+    // group and a lone icon.
+    final List<Rect> rects = await toolbar(<GlassBarItem>[
+      icon(CupertinoIcons.trash),
+      icon(CupertinoIcons.folder),
+      const GlassBarItem.space(),
+      icon(CupertinoIcons.share),
+      const GlassBarItem.space(),
+      icon(CupertinoIcons.add),
+    ]);
+    expect(rects[1].center.dx, 220);
+  });
+
   testWidgets('labels get platters of their own; items tap', (
     WidgetTester tester,
   ) async {
