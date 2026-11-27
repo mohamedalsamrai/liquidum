@@ -103,6 +103,7 @@ Future<void> main() async {
       .where((String f) => f.startsWith('hold='))
       .map((String f) => double.parse(f.substring(5)))
       .firstOrNull;
+  _heartbeat = flags.contains('beat');
   _count = flags
       .where((String f) => f.startsWith('count='))
       .map((String f) => int.parse(f.substring(6)))
@@ -153,6 +154,11 @@ Future<void> main() async {
 // How many tabs to show (the `count=<n>` flag, up to five: the fifth is a
 // search tab).
 int? _count;
+
+// The `beat` flag: a block beside the clock code flips every frame from
+// launch, so a screen recording, which only takes frames that change, has
+// every frame from before the touch on (the recorder otherwise wakes late).
+bool _heartbeat = false;
 List<TabSpec> get _tabs => _count == null
     ? tabs
     : <TabSpec>[
@@ -319,19 +325,27 @@ class _ComparisonAppState extends State<ComparisonApp>
   // Milliseconds since the touch began, on the frame clock: the first frame
   // after a touch counts as half a frame (8ms) in, as the bar's physics does.
   final ValueNotifier<int> _clockMs = ValueNotifier<int>(0);
+  final ValueNotifier<int> _beat = ValueNotifier<int>(0);
   late final Ticker _clock = createTicker(_onClock);
   Duration? _touchFrame;
   bool _touchPending = false;
 
   void _onClock(Duration _) {
+    _beat.value++;
     final Duration now = SchedulerBinding.instance.currentFrameTimeStamp;
     if (_touchPending) {
       _touchPending = false;
       _touchFrame = now - const Duration(microseconds: 8333);
     }
-    final Duration since = now - _touchFrame!;
+    final Duration? touch = _touchFrame;
+    if (touch == null) {
+      return;
+    }
+    final Duration since = now - touch;
     _clockMs.value = since.inMilliseconds.clamp(0, 4095);
-    if (_finger.value == null && since > const Duration(seconds: 4)) {
+    if (!_heartbeat &&
+        _finger.value == null &&
+        since > const Duration(seconds: 4)) {
       _clock.stop();
     }
   }
@@ -379,6 +393,9 @@ class _ComparisonAppState extends State<ComparisonApp>
     super.initState();
     // Sees every pointer, including those that go on to a platform view.
     GestureBinding.instance.pointerRouter.addGlobalRoute(_track);
+    if (_heartbeat) {
+      _clock.start();
+    }
     if (widget.background.startsWith('steps:') ||
         widget.background.startsWith('seq:')) {
       _startSteps();
@@ -405,6 +422,7 @@ class _ComparisonAppState extends State<ComparisonApp>
     _steps?.cancel();
     _clock.dispose();
     _clockMs.dispose();
+    _beat.dispose();
     _finger.dispose();
     super.dispose();
   }
@@ -440,7 +458,7 @@ class _ComparisonAppState extends State<ComparisonApp>
           ),
         ),
         // (Not over glass shapes, which reach down there.)
-        if (widget.shapes == null) ...<Widget>[
+        if (widget.shapes == null)
           Positioned(
             left: 0,
             right: 0,
@@ -448,14 +466,17 @@ class _ComparisonAppState extends State<ComparisonApp>
             height: markerBandHeight,
             child: CustomPaint(painter: _Marker(_finger)),
           ),
+        // The clock code, wherever no glass shape reaches it (with the
+        // controls too, so their motion can be timed from the touch).
+        if (widget.shapes?.every((GlassSpec s) => s.rect.bottom < clockTop) ??
+            true)
           Positioned(
             left: 0,
             top: origin.dy + clockTop,
-            width: 4 + 12 * 8,
+            width: 4 + 13 * 8,
             height: 8,
-            child: CustomPaint(painter: _ClockCode(_clockMs)),
+            child: CustomPaint(painter: _ClockCode(_clockMs, _beat)),
           ),
-        ],
         if (widget.shapes case final List<GlassSpec> shapes)
           Positioned(
             left: origin.dx,
@@ -559,16 +580,21 @@ class _Marker extends CustomPainter {
 }
 
 /// [value] in 12 bits, most significant first: a black 6×8pt block for each
-/// set bit, every 8pt from x = 4.
+/// set bit, every 8pt from x = 4; then a 13th block on odd [beat]s.
 class _ClockCode extends CustomPainter {
-  _ClockCode(this.value) : super(repaint: value);
+  _ClockCode(this.value, this.beat)
+    : super(repaint: Listenable.merge(<Listenable>[value, beat]));
 
   final ValueNotifier<int> value;
+  final ValueNotifier<int> beat;
 
   @override
   void paint(Canvas canvas, Size size) {
-    for (var bit = 0; bit < 12; bit++) {
-      if (value.value >> (11 - bit) & 1 == 1) {
+    for (var bit = 0; bit < 13; bit++) {
+      final bool on = bit == 12
+          ? beat.value.isOdd
+          : value.value >> (11 - bit) & 1 == 1;
+      if (on) {
         canvas.drawRect(
           Rect.fromLTWH(4.0 + bit * 8, 0, 6, 8),
           Paint()..color = const Color(0xFF000000),

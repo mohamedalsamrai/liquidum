@@ -10,7 +10,7 @@ harness is in [harness/](harness/) and is easy to rerun.
 
 | | Version | Setup |
 |---|---|---|
-| UIKit | iOS 26.5 | Native views in the same app: `UITabBar`, `UIGlassEffect`, `UIButton` glass configurations, `UISwitch`, `UISlider`, `UISegmentedControl`, `UIAlertController`, sheet and popover presentations, `UIMenu`, `UINavigationBar` and `UIToolbar` in a `UINavigationController`, `UIContextMenuInteraction`, `UIDatePicker` (compact and inline), `UIEditMenuInteraction` |
+| UIKit | iOS 26.5 | Native views in the same app: `UITabBar`, `UIGlassEffect`, `UIButton` glass configurations, `UISwitch`, `UISlider`, `UISegmentedControl`, `UIAlertController`, sheet and popover presentations, `UIMenu`, `UINavigationBar` and `UIToolbar` in a `UINavigationController`, `UIContextMenuInteraction`, `UIDatePicker` (compact and inline), `UIEditMenuInteraction`. For motion, a native `UITabBarController` and controls page (see [Motion](#motion)). |
 | Liquidum | 1.0.2 | Defaults. The toolbars are from `main`, with a fix that will ship in 1.0.3 (see [Fixed in Liquidum 1.0.3](#fixed-in-liquidum-103)). |
 | liquid_glass_widgets | 1.22.0 | As its README says: `LiquidGlassWidgets.initialize()` and `LiquidGlassWidgets.wrap()`. Default sizes, colors and quality, except: `GlassThemeData.ios26()` (see [Limits](#limits)); the buttons take UIKit's heights and padding (see [Buttons](#buttons)); the tab bar shows UIKit's SF Symbols in its default 24pt icon box; tinted widgets take UIKit's tint. The tab bar is in a `GlassScaffold` with `edgeFade: false`, as there is no scroll view under it, and was also run with `quality: GlassQuality.premium` (see [Tab bar](#tab-bar)). The navigation bars are `GlassAppBar.pinned` with `GlassBarItem`s, and pages with a large title or scrolled content start it 116pt down, where UIKit's starts (see [Navigation bars and toolbars](#navigation-bars-and-toolbars)). |
 
@@ -63,6 +63,9 @@ status bar). 0 means identical. Lower is closer to UIKit.
 | Date picker, inline | none | 60.5 |
 | Edit menu over a selected word | 41.2 | none |
 | Edit menu over a view | 11.6 | none |
+| Tapping a switch, over its motion | **17.6** | 25.0 |
+| Tapping a tab, over its motion | **12.4** | 39.7 |
+| Dragging the lens to a tab, over its motion | **11.9** | 40.9 |
 
 "None" means the package has no such widget: Liquidum has no inline date
 picker, and liquid_glass_widgets has no edit menu, so the edit menu is
@@ -288,6 +291,66 @@ date.
   - Over a view, with the same three items on both sides, Liquidum scores
     11.6.
 
+## Motion
+
+![Tapping a switch](18-motion-switch.jpg)
+
+![Tapping a tab](19-motion-tab-tap.jpg)
+
+![Dragging the lens to a tab](20-motion-tab-drag.jpg)
+
+Three motions were recorded from the same XCUITest touches on all three
+sides, over white: tapping the first switch (on to off), tapping the Radio
+tab, and dragging from Home to Radio (a 0.3s press, 200pt at 300pt/s, 0.3s
+held). Frames are lined up on the touch-down: each page draws, in every
+frame, the milliseconds since the touch began, read back from the
+recording. The motion rows in the results are the mean of the
+frame-by-frame difference from UIKit until the last side settles.
+
+| | UIKit | Liquidum | liquid_glass_widgets |
+|---|---:|---:|---:|
+| **Tapping a switch** | | | |
+| Total duration, touch-down to settled | 800 ms | 883 ms | 450 ms |
+| Settle time | 350 ms | 233 ms | 17 ms |
+| **Tapping a tab** | | | |
+| Total duration | 633 ms | 700 ms | 850 ms |
+| Settle time | 17 ms | 233 ms | 300 ms |
+| Lens overshoot past where it settles | 3.8pt | 3.2pt | 5.2pt |
+| **Dragging the lens to a tab** | | | |
+| Total duration | 1683 ms | 1650 ms | 1783 ms |
+| Settle time | 0 ms | 200 ms | 117 ms |
+| Lens overshoot past where it settles | 17.2pt | 4.8pt | 5.2pt |
+
+A side has settled when its frames stay within 2 levels of its last one.
+Its settle time runs from when it is a tenth of the way from settled
+(measured on the frames, not on a position) to then.
+
+- **Switch.** All three lift the thumb into a lens and slide it across.
+  Liquidum's lifts and slides at about the same moments as UIKit's, but
+  its track turns gray later, and it settles 83ms after UIKit's.
+  liquid_glass_widgets' lifts about 100ms later than UIKit's and settles
+  about 350ms sooner.
+- **Tapping a tab.** UIKit's lens reaches Radio about 200ms after the
+  touch. Liquidum's sets off about 60ms later and reaches it at about
+  220ms. liquid_glass_widgets' leaves Home about 130ms after UIKit's and
+  reaches Radio at about 340ms.
+- **Dragging.** All three follow the finger after the press. UIKit's lens
+  swings 17pt past Radio while the finger is held there and snaps back
+  when it lifts. Liquidum's and liquid_glass_widgets' go about 5pt past.
+
+How far these numbers can be trusted:
+
+- UIKit's side is native pages, not the comparison app's platform views.
+  Through Flutter's platform view a quick tap reaches UIKit late or not
+  at all. The native pages draw the same clock. Their color blocks are
+  laid out differently from the comparison app's, so all three sides were
+  recorded over white.
+- The simulator's recorder drops frames now and then: up to 0.2s on
+  UIKit's drag, and often the first 100ms after the touch-down. Response
+  times shorter than that aren't reported, and times are good to about a
+  frame (17ms) where frames exist.
+- The lens's position is read from the frames, to within about 3pt.
+
 ## Beyond the look
 
 - **Widgets.** liquid_glass_widgets has many more: text fields, search
@@ -364,8 +427,8 @@ fixed on `main` for 1.0.3:
   colors, which it lets you change. Some differences above are its own design
   choices, not mistakes.
 - **One device, the simulator.**
-- **Not compared yet:** motion over time (only resting, held and settled
-  states are shown).
+- **Not compared yet:** the motion of presenting a sheet, opening a
+  pull-down menu, and every widget other than the switch and the tab bar.
 
 ## How it was measured
 
@@ -401,3 +464,10 @@ point.
   the RMS difference from UIKit over it.
   [harness/lgwdoc.py](harness/lgwdoc.py) makes the images on this page from
   the screenshots and those numbers.
+- Motion is recorded with `xcrun simctl io booted recordVideo`.
+  [harness/motion.py](harness/motion.py) reads each frame's clock, keeps
+  the frames from the touch on and tracks the tab bar's lens, and
+  [harness/motiondoc.py](harness/motiondoc.py) makes images 18 to 20 and
+  their numbers. The comparison pages draw the clock with the `beat` flag,
+  which also flips a block beside it every frame: the recorder only takes
+  frames that change, and otherwise starts late after a still screen.

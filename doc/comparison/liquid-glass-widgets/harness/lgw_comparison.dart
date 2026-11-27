@@ -56,6 +56,10 @@
 // `offset=` points past where it rests; `fullblur=1` sets the app bar's
 // GlassAppBarSurfaceStyle.fullBlur (its scroll-under surface, the iOS 27
 // default).
+// The tab bar and shapes pages draw comparison.dart's clock code: 12 bits
+// at 0,838 giving the milliseconds since the touch began, on the frame
+// clock, so recorded frames can be matched to the touch (and with the
+// `beat` flag its heartbeat block, flipping every frame from launch).
 // Writes `<tmp>/ready.txt` 2s after the first frame.
 import 'dart:async';
 import 'dart:io';
@@ -63,6 +67,8 @@ import 'dart:ui' as ui;
 
 // ignore: deprecated_member_use
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as lgw;
 
 import 'native_glass.dart';
@@ -151,14 +157,133 @@ Future<void> main() async {
       theme: option('theme') == 'ios27'
           ? const lgw.GlassThemeData.ios27()
           : const lgw.GlassThemeData.ios26(),
-      child: _App(
-        background: config.length > 1 ? config[1] : 'blocks',
-        shapes: glassSets[option('shapes')],
-        dark: dark,
-        quality: flags.contains('premium') ? lgw.GlassQuality.premium : null,
+      child: _TouchClock(
+        heartbeat: flags.contains('beat'),
+        child: _App(
+          background: config.length > 1 ? config[1] : 'blocks',
+          shapes: glassSets[option('shapes')],
+          dark: dark,
+          quality: flags.contains('premium') ? lgw.GlassQuality.premium : null,
+        ),
       ),
     ),
   );
+}
+
+/// comparison.dart's clock code over [child]: the milliseconds since the
+/// touch began, on the frame clock (the first frame after a touch counts as
+/// half a frame in), as 12 black bits at 0,838.
+class _TouchClock extends StatefulWidget {
+  const _TouchClock({required this.heartbeat, required this.child});
+
+  /// The `beat` flag: comparison.dart's heartbeat block, flipping every
+  /// frame from launch.
+  final bool heartbeat;
+  final Widget child;
+
+  @override
+  State<_TouchClock> createState() => _TouchClockState();
+}
+
+class _TouchClockState extends State<_TouchClock>
+    with SingleTickerProviderStateMixin {
+  final ValueNotifier<int> _ms = ValueNotifier<int>(0);
+  final ValueNotifier<int> _beat = ValueNotifier<int>(0);
+  late final Ticker _ticker = createTicker(_onTick);
+  Duration? _touchFrame;
+  bool _pending = false;
+  bool _down = false;
+
+  @override
+  void initState() {
+    super.initState();
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_track);
+    if (widget.heartbeat) {
+      _ticker.start();
+    }
+  }
+
+  void _track(PointerEvent event) {
+    if (event is PointerDownEvent) {
+      _pending = true;
+      _down = true;
+      if (!_ticker.isActive) {
+        _ticker.start();
+      }
+    } else if (event is PointerUpEvent || event is PointerCancelEvent) {
+      _down = false;
+    }
+  }
+
+  void _onTick(Duration _) {
+    _beat.value++;
+    final Duration now = SchedulerBinding.instance.currentFrameTimeStamp;
+    if (_pending) {
+      _pending = false;
+      _touchFrame = now - const Duration(microseconds: 8333);
+    }
+    final Duration? touch = _touchFrame;
+    if (touch == null) {
+      return;
+    }
+    final Duration since = now - touch;
+    _ms.value = since.inMilliseconds.clamp(0, 4095);
+    if (!widget.heartbeat && !_down && since > const Duration(seconds: 4)) {
+      _ticker.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_track);
+    _ticker.dispose();
+    _ms.dispose();
+    _beat.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+    textDirection: TextDirection.ltr,
+    child: Stack(
+      children: <Widget>[
+        widget.child,
+        Positioned(
+          left: 0,
+          top: 838,
+          width: 4 + 13 * 8,
+          height: 8,
+          child: IgnorePointer(child: CustomPaint(painter: _Clock(_ms, _beat))),
+        ),
+      ],
+    ),
+  );
+}
+
+class _Clock extends CustomPainter {
+  _Clock(this.value, this.beat)
+    : super(repaint: Listenable.merge(<Listenable>[value, beat]));
+
+  final ValueNotifier<int> value;
+  final ValueNotifier<int> beat;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (var bit = 0; bit < 13; bit++) {
+      final bool on = bit == 12
+          ? beat.value.isOdd
+          : value.value >> (11 - bit) & 1 == 1;
+      if (on) {
+        canvas.drawRect(
+          Rect.fromLTWH(4.0 + bit * 8, 0, 6, 8),
+          Paint()..color = const Color(0xFF000000),
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Clock oldDelegate) => false;
 }
 
 class _App extends StatefulWidget {
