@@ -1,7 +1,7 @@
 """Picks the held and open frames for the comparison doc, the same rule for
 every side: lgwpick.py <scratchpad> <side>... (apple, liq, lgw,
-lgw_premium; lgw_premium has only the bar), and the held navigation bar
-item where its run exists. Frames that differ by 50 levels or more are the
+lgw_premium; lgw_premium has only the bar), and where their runs exist the held
+navigation bar item and the opened date picker and context menu. Frames that differ by 50 levels or more are the
 home screen, after the test ends.
 
 Held: the first frame that differs from the run's first (resting) frame by
@@ -52,9 +52,27 @@ def held_item(side):
     print(f'{side:12} nav item  ', ' '.join(f'{v:.0f}' for v in d), '->', i)
 
 
+def opened(side, run):
+    """A menu opened by a tap or a long press, after it settles: the first
+    change after a still frame, then two frames after the change stops."""
+    fs, ims = frames(f'{side}_{run}')
+    small = [im[180::4, ::4] for im in ims]
+    step = [float(np.abs(small[i + 1] - small[i]).mean())
+            for i in range(len(small) - 1)]
+    onset = next(i for i in range(1, len(step))
+                 if step[i] > 5 and step[i - 1] < 2)
+    still = next(j for j in range(onset + 1, len(step)) if step[j] < 0.5)
+    i = min(still + 2, len(fs) - 1)
+    shutil.copy(fs[i], f'{SP}/lgw/{side}_{run}.png')
+    print(f'{side:12} {run:10}', ' '.join(f'{v:.0f}' for v in step), '->', i)
+
+
 for side in sys.argv[2:]:
     if os.path.isdir(f'{SP}/shots/{side}_hold_baritem'):
         held_item(side)
+    for run in ('open_date', 'open_ctx'):
+        if os.path.isdir(f'{SP}/shots/{side}_{run}'):
+            opened(side, run)
     names = ['bar'] if side == 'lgw_premium' else list(RUNS)
     for n in names:
         fs, ims = frames(f'{side}_{RUNS[n]}')

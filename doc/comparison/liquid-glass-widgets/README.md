@@ -10,7 +10,7 @@ harness is in [harness/](harness/) and is easy to rerun.
 
 | | Version | Setup |
 |---|---|---|
-| UIKit | iOS 26.5 | Native views in the same app: `UITabBar`, `UIGlassEffect`, `UIButton` glass configurations, `UISwitch`, `UISlider`, `UISegmentedControl`, `UIAlertController`, sheet and popover presentations, `UIMenu`, `UINavigationBar` and `UIToolbar` in a `UINavigationController` |
+| UIKit | iOS 26.5 | Native views in the same app: `UITabBar`, `UIGlassEffect`, `UIButton` glass configurations, `UISwitch`, `UISlider`, `UISegmentedControl`, `UIAlertController`, sheet and popover presentations, `UIMenu`, `UINavigationBar` and `UIToolbar` in a `UINavigationController`, `UIContextMenuInteraction`, `UIDatePicker` (compact and inline), `UIEditMenuInteraction` |
 | Liquidum | 1.0.2 | Defaults. The toolbars are from `main`, with a fix that will ship in 1.0.3 (see [Fixed in Liquidum 1.0.3](#fixed-in-liquidum-103)). |
 | liquid_glass_widgets | 1.22.0 | As its README says: `LiquidGlassWidgets.initialize()` and `LiquidGlassWidgets.wrap()`. Default sizes, colors and quality, except: `GlassThemeData.ios26()` (see [Limits](#limits)); the buttons take UIKit's heights and padding (see [Buttons](#buttons)); the tab bar shows UIKit's SF Symbols in its default 24pt icon box; tinted widgets take UIKit's tint. The tab bar is in a `GlassScaffold` with `edgeFade: false`, as there is no scroll view under it, and was also run with `quality: GlassQuality.premium` (see [Tab bar](#tab-bar)). The navigation bars are `GlassAppBar.pinned` with `GlassBarItem`s, and pages with a large title or scrolled content start it 116pt down, where UIKit's starts (see [Navigation bars and toolbars](#navigation-bars-and-toolbars)). |
 
@@ -57,6 +57,16 @@ status bar). 0 means identical. Lower is closer to UIKit.
 | Navigation bar, holding an item | **8.5** | 23.1 |
 | Toolbar, two items | **6.9** | 49.0 |
 | Toolbar, four items | **12.5** | 51.1 |
+| Context menu | **7.3** | 27.3 |
+| Date picker, compact | **9.6** | 14.1 |
+| Date picker, compact, opened | **9.7** | 54.6 |
+| Date picker, inline | none | 60.5 |
+| Edit menu over a selected word | 41.2 | none |
+| Edit menu over a view | 11.6 | none |
+
+"None" means the package has no such widget: Liquidum has no inline date
+picker, and liquid_glass_widgets has no edit menu, so the edit menu is
+UIKit against Liquidum only and counts in no liquid_glass_widgets number.
 
 The two-items bar is the inline bar over color blocks. Liquidum's four-item
 toolbar is from `main`; Liquidum 1.0.2 scores 24.2 there (see
@@ -242,13 +252,48 @@ toolbars.
   Symbols. The folder is narrower than UIKit's, so Liquidum's three-item
   group is about 5pt narrower than UIKit's.
 
+## Context menu, date picker and edit menu
+
+![Context menu](15-context-menu.jpg)
+
+![Date pickers](16-date-picker.jpg)
+
+![Edit menus](17-edit-menu.jpg)
+
+Each was captured after it settled. The context menu opened from a 1.2s
+long press on the blue tile, and the compact date picker from a tap on its
+date.
+
+- **Context menu.** All three dim the page. UIKit lifts the tile to about
+  160pt with the menu below it, and so does Liquidum. liquid_glass_widgets'
+  `GlassContextMenu` keeps the tile at 140pt.
+- **Compact date picker.** At rest the three labels are close. Opened,
+  UIKit's calendar covers the date it grew from, and so does Liquidum's.
+  liquid_glass_widgets' opens below the date, on whiter glass, and marks
+  the chosen day with a black circle where UIKit uses a tinted one.
+- **Inline date picker.** Liquidum has only the compact style. UIKit's
+  inline calendar has no background. liquid_glass_widgets'
+  `GlassDatePicker.graphical`, given UIKit's 320pt width, puts its calendar
+  on a glass platter.
+- **Edit menu.** liquid_glass_widgets 1.22.0 has none. The menu was shown
+  the way an app shows it, with `presentEditMenu` in UIKit and a
+  `ContextMenuController` in Liquidum, because a long press inside editable
+  text on an iPhone moves the cursor instead.
+  - Over a selected word, Liquidum's `GlassEditMenu.builder` shows
+    Flutter's text actions (Cut, Copy, Look Up, Search Web), where UIKit
+    shows Cut, Copy, Replace… and Look Up. Most of the 41.2 comes from
+    those items. The text above the menu is each harness's own text view
+    (Flutter's sets it without UIKit's tracking), so the score covers only
+    the menu's band.
+  - Over a view, with the same three items on both sides, Liquidum scores
+    11.6.
+
 ## Beyond the look
 
 - **Widgets.** liquid_glass_widgets has many more: text fields, search
   bars, list sections and tiles, swipe actions, toasts, progress indicators,
   page controls, steppers and more. Liquidum covers only UIKit's glass
-  widgets: the ones above, plus the context menu, the edit menu and the
-  date picker.
+  widgets.
 - **Platforms.** liquid_glass_widgets runs on iOS, Android, macOS, web,
   Windows and Linux, with a lighter shader where Impeller isn't available.
   Liquidum refracts on iOS and Android with Impeller and falls back to plain
@@ -319,8 +364,8 @@ fixed on `main` for 1.0.3:
   colors, which it lets you change. Some differences above are its own design
   choices, not mistakes.
 - **One device, the simulator.**
-- **Not compared yet:** the context menu, the edit menu, the date picker,
-  and motion over time (only resting and held states are shown).
+- **Not compared yet:** motion over time (only resting, held and settled
+  states are shown).
 
 ## How it was measured
 
@@ -340,7 +385,9 @@ point.
   [menus_comparison.dart](../../../example/lib/menus_comparison.dart).
   Navigation bars and toolbars are a native `UINavigationController` page,
   with Liquidum's side in
-  [bars_comparison.dart](../../../example/lib/bars_comparison.dart).
+  [bars_comparison.dart](../../../example/lib/bars_comparison.dart). The
+  context menu, date pickers and edit menu are native pages too, with
+  Liquidum's side in menus_comparison.dart.
 - liquid_glass_widgets' side is
   [harness/lgw_comparison.dart](harness/lgw_comparison.dart). To run it, add
   `liquid_glass_widgets: 1.22.0` to `example/pubspec.yaml` and copy the file

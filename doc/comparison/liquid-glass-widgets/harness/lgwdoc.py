@@ -51,23 +51,42 @@ def rms(a, b):
     return float(np.sqrt(((a - b) ** 2).mean()))
 
 
-def sheet(out, rows, scale=0.5, score=True, note=None, labels=None):
-    """rows: (caption, scene, box in points, score box in points or None);
-    labels: the sides' headings, when not SIDES'."""
+def blank(box, text):
+    """A gray cell the size of box, for a side without the widget."""
+    x0, y0, x1, y1 = ltrb(box)
+    im = Image.new('RGB', (x1 - x0, y1 - y0), (242, 242, 247))
+    ImageDraw.Draw(im).text(((x1 - x0) / 2, (y1 - y0) / 2), text,
+                            font=font(48), fill=(120, 120, 126), anchor='mm')
+    return im
+
+
+def sheet(out, rows, scale=0.5, score=True, note=None, labels=None,
+          missing=None):
+    """rows: (caption, scene, box in points, score box in points or None
+    [, {side: text}]); labels: the sides' headings, when not SIDES';
+    missing (or a row's dict): {side: text} for sides without the widget,
+    drawn as a gray cell with the text and no number."""
     gap, head, cap = 16, 64, 40
     crops = []
-    for caption, scene, box, sbox in rows:
-        ims = [load(f'{s}_{scene}') for s, _ in SIDES]
-        cs = [im.crop(ltrb(box)) for im in ims]
+    for row in rows:
+        caption, scene, box, sbox = row[:4]
+        miss = {**(missing or {}), **(row[4] if len(row) > 4 else {})}
+        ims = [None if s in miss else load(f'{s}_{scene}')
+               for s, _ in SIDES]
+        cs = [blank(box, miss[s]) if im is None else im.crop(ltrb(box))
+              for (s, _), im in zip(SIDES, ims)]
         nums = [None] * 3
         if scene in METRICS:
             nums = [None] + [widget_mean(scene, s) for s in ('liq', 'lgw')]
         elif score:
             sb = ltrb(sbox or box)
             ref = ims[0].crop(sb)
-            nums = [None] + [rms(im.crop(sb), ref) for im in ims[1:]]
+            nums = [None] + [None if im is None else rms(im.crop(sb), ref)
+                             for im in ims[1:]]
         crops.append((caption, cs, nums))
-        print(f'  {scene:22} liq {nums[1]:5.1f}  lgw {nums[2]:5.1f}')
+        print(f'  {scene:22}', '  '.join(
+            f'{s} {"  -  " if n is None else f"{n:5.1f}"}'
+            for s, n in zip(('liq', 'lgw'), nums[1:])))
     w = round(crops[0][1][0].width * scale)
     W = gap + 3 * (w + gap)
     H = head + sum(cap + round(c[1][0].height * scale) + gap for c in crops)
@@ -179,3 +198,26 @@ sheet('14-toolbar', [
 ], scale=0.62, note=('Numbers: RMS difference from UIKit in levels of 255 '
                      '(0 is identical), over the area shown.'),
       labels=[SIDES[0][1], 'Liquidum main (1.0.3 fix)', SIDES[2][1]])
+
+# The context menu, the date picker and the edit menu, each opened by its
+# own touch (a long press on the tile, a tap on the date) and settled.
+sheet('15-context-menu', [
+    ('Context menu, long-pressing the blue tile', 'open_ctx', FULL, SCORE),
+], scale=0.36, note=SCREEN)
+sheet('16-date-picker', [
+    ('Compact date picker', 'date_compact', (0, 180, 440, 70),
+     (0, 190, 440, 50)),
+    ('Compact date picker, opened by a tap', 'open_date', (0, 150, 440, 420),
+     (0, 150, 440, 420)),
+    ('Inline date picker', 'date_inline', (0, 180, 440, 360),
+     (0, 190, 440, 340), {'liq': 'No inline style'}),
+], scale=0.5, note=AREA)
+sheet('17-edit-menu', [
+    # Scored over the menu's band: the text above it is the harness's own
+    # text field, which Flutter lays out without UIKit's tracking.
+    ('Edit menu over the selected word', 'edit_text', (0, 140, 440, 160),
+     (0, 205, 440, 55)),
+    ('Edit menu over a view, the same three items', 'edit_box',
+     (0, 380, 440, 180), None),
+], scale=0.5, note=AREA + ' The selected word: over the menu\'s band.',
+      missing={'lgw': 'No edit menu'})

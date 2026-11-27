@@ -27,7 +27,16 @@
 //
 // is the catalog's menus page as menus_comparison.dart's, with only its
 // ellipsis button (at 200,200, UIKit's 34.33pt glass circle) as a
-// GlassPullDownButton of the items ("Title/symbol[/d]", comma-separated).
+// GlassPullDownButton of the items ("Title/symbol[/d]", comma-separated),
+// and the two tiles in GlassContextMenus of the same items.
+//
+//   datepicker [at=x,y] [date=yyyy-MM-dd_HH:mm] [inline=1] [width=<pt>]
+//
+// is the catalog's date picker page: over the blocks, a
+// GlassDatePicker.compact (date mode) whose top left is at x,y (UIKit's
+// label's, as menus_comparison.dart's), or with `inline=1` a
+// GlassDatePicker.graphical there, `width=` points wide (UIKit's inline
+// picker's frame).
 //
 //   barsroot [title=<t>] [nav=<items>] [tool=<items>] [large=1] [scroll=1]
 //            [offset=<pt>] [inset=<pt>] [bg=<background>] [style=dark]
@@ -82,6 +91,19 @@ Future<void> main() async {
   WidgetsBinding.instance.addPostFrameCallback((_) {
     Timer(const Duration(seconds: 2), () => ready.writeAsStringSync('ready'));
   });
+  if (config.first == 'datepicker') {
+    final Map<String, String> o = <String, String>{
+      for (final String f in config.skip(1))
+        f.split('=').first: f.substring(f.indexOf('=') + 1),
+    };
+    runApp(
+      lgw.LiquidGlassWidgets.wrap(
+        theme: const lgw.GlassThemeData.ios26(),
+        child: _DatePicker(options: o),
+      ),
+    );
+    return;
+  }
   if (config.first == 'barsroot') {
     final Map<String, String> o = <String, String>{
       for (final String f in config.skip(1))
@@ -704,17 +726,35 @@ class _Menus extends StatelessWidget {
               top: y,
               width: 140,
               height: 140,
-              child: ClipRSuperellipse(
-                borderRadius: const BorderRadius.all(Radius.circular(16)),
-                child: ColoredBox(
-                  color: color,
-                  child: const Center(
-                    child: Text(
-                      'Tile',
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFFFFFFFF),
+              // The package's context menu, of the same items.
+              child: lgw.GlassContextMenu(
+                actions: <Widget>[
+                  for (final String raw in items.split(','))
+                    lgw.GlassContextMenuAction(
+                      icon: raw.split('/').length > 1
+                          ? Icon(_symbols[raw.split('/')[1]])
+                          : null,
+                      isDestructive: raw.endsWith('/d'),
+                      onPressed: none,
+                      child: Text(raw.split('/')[0].replaceAll('_', ' ')),
+                    ),
+                ],
+                // A size of its own, which the menu's preview keeps.
+                child: SizedBox.square(
+                  dimension: 140,
+                  child: ClipRSuperellipse(
+                    borderRadius: const BorderRadius.all(Radius.circular(16)),
+                    child: ColoredBox(
+                      color: color,
+                      child: const Center(
+                        child: Text(
+                          'Tile',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFFFFFFFF),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -914,6 +954,48 @@ class _BarsState extends State<_Bars> {
               : lgw.GlassToolbar(children: _tools(o['tool']!)),
           body: body,
         ),
+      ),
+    );
+  }
+}
+
+/// The catalog's date picker page with the package's date picker.
+class _DatePicker extends StatelessWidget {
+  const _DatePicker({required this.options});
+
+  final Map<String, String> options;
+
+  @override
+  Widget build(BuildContext context) {
+    final List<double> at = (options['at'] ?? '32,200')
+        .split(',')
+        .map(double.parse)
+        .toList();
+    final List<String> spec = (options['date'] ?? '2026-11-14_09:41').split(
+      RegExp('[-_:]'),
+    );
+    final value = DateTime(
+      int.parse(spec[0]),
+      int.parse(spec[1]),
+      int.parse(spec[2]),
+      int.parse(spec[3]),
+      int.parse(spec[4]),
+    );
+    final bool inline = options.containsKey('inline');
+    return CupertinoApp(
+      debugShowCheckedModeBanner: false,
+      home: Stack(
+        children: <Widget>[
+          Positioned.fill(child: CustomPaint(painter: _Pattern('blocks'))),
+          Positioned(
+            left: at[0],
+            top: at[1],
+            width: inline ? double.tryParse(options['width'] ?? '') : null,
+            child: inline
+                ? lgw.GlassDatePicker.graphical(initialDateTime: value)
+                : lgw.GlassDatePicker.compact(initialDateTime: value),
+          ),
+        ],
       ),
     );
   }
