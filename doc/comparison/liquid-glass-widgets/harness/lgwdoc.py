@@ -51,8 +51,9 @@ def rms(a, b):
     return float(np.sqrt(((a - b) ** 2).mean()))
 
 
-def sheet(out, rows, scale=0.5, score=True, note=None):
-    """rows: (caption, scene, box in points, score box in points or None)."""
+def sheet(out, rows, scale=0.5, score=True, note=None, labels=None):
+    """rows: (caption, scene, box in points, score box in points or None);
+    labels: the sides' headings, when not SIDES'."""
     gap, head, cap = 16, 64, 40
     crops = []
     for caption, scene, box, sbox in rows:
@@ -74,7 +75,7 @@ def sheet(out, rows, scale=0.5, score=True, note=None):
         H += 44
     page = Image.new('RGB', (W, H), (255, 255, 255))
     d = ImageDraw.Draw(page)
-    for i, (_, label) in enumerate(SIDES):
+    for i, label in enumerate(labels or [label for _, label in SIDES]):
         d.text((gap + i * (w + gap) + w / 2, head / 2), label,
                font=font(26, 'Semibold'), fill=(29, 29, 31), anchor='mm')
     y = head
@@ -145,3 +146,36 @@ sheet('9-popover', [('Popover from the "Anchor" label', 'present_popover',
 sheet('10-menu', [('Pull-down menu from the ellipsis button',
                    'menu_open', (0, 150, 440, 360), None)],
       scale=0.5, note=AREA)
+# Navigation bars and toolbars (the catalog's root bars page): each scene
+# scored over the bar's band below the status bar.
+BAND = ('Numbers: RMS difference from UIKit in levels of 255 (0 is '
+        'identical), over the bar\'s band below the status bar.')
+INLINE, INLINE_SCORE = (0, 40, 440, 90), (0, 60, 440, 70)
+LARGE, LARGE_SCORE = (0, 40, 440, 140), (0, 60, 440, 110)
+sheet('11-navigation-bar', [
+    ('Inline title, over color blocks', 'nav_inline_blocks', INLINE,
+     INLINE_SCORE),
+    ('Inline title, over white', 'nav_inline_white', INLINE, INLINE_SCORE),
+    ('Inline title, dark mode', 'nav_inline_dark', INLINE, INLINE_SCORE),
+    ('Large title, over color blocks', 'nav_large_blocks', LARGE,
+     LARGE_SCORE),
+    ('Large title, over white', 'nav_large_white', LARGE, LARGE_SCORE),
+    ('Large title, dark mode', 'nav_large_dark', LARGE, LARGE_SCORE),
+], scale=0.62, note=BAND)
+sheet('12-scroll-edge', [
+    ('Content scrolled 300pt under the bar', 'nav_scrolled', (0, 0, 440, 220),
+     (0, 60, 440, 120)),
+], scale=0.62, note=BAND)
+sheet('13-bar-items', [
+    ('One item', 'nav_items1', INLINE, INLINE_SCORE),
+    ('Two items', 'nav_inline_blocks', INLINE, INLINE_SCORE),
+    ('Three items', 'nav_items3', INLINE, INLINE_SCORE),
+    ('Holding the + item', 'held_navitem', INLINE, INLINE_SCORE),
+], scale=0.62, note=BAND)
+TOOLBAR = (0, 850, 440, 106)
+sheet('14-toolbar', [
+    ('Toolbar with two items', 'nav_toolbar2', TOOLBAR, None),
+    ('Toolbar with four items', 'nav_toolbar4', TOOLBAR, None),
+], scale=0.62, note=('Numbers: RMS difference from UIKit in levels of 255 '
+                     '(0 is identical), over the area shown.'),
+      labels=[SIDES[0][1], 'Liquidum main (1.0.3 fix)', SIDES[2][1]])

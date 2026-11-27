@@ -1,13 +1,15 @@
 """Picks the held and open frames for the comparison doc, the same rule for
 every side: lgwpick.py <scratchpad> <side>... (apple, liq, lgw,
-lgw_premium; lgw_premium has only the bar). Frames that differ by 50
-levels or more are the home screen, after the test ends.
+lgw_premium; lgw_premium has only the bar), and the held navigation bar
+item where its run exists. Frames that differ by 50 levels or more are the
+home screen, after the test ends.
 
 Held: the first frame that differs from the run's first (resting) frame by
 more than 1.5 levels over the widget's region, then four frames later,
 staying in the first plateau (before a release changes it). Menu: the
 first frame that differs by more than 3 levels, then three later."""
 import glob
+import os
 import shutil
 import sys
 
@@ -33,7 +35,26 @@ def changes(ims, box):
     return [float(np.abs(im[y:y + h, x:x + w] - base).mean()) for im in ims]
 
 
+def held_item(side):
+    """The held navigation bar item: its run starts before the app is up
+    on UIKit's side, so changes count from the resting bar's own screenshot
+    (<side>_nav_inline_blocks.png), after the first frame that matches it."""
+    fs, ims = frames(f'{side}_hold_baritem')
+    rest = np.asarray(Image.open(f'{SP}/lgw/{side}_nav_inline_blocks.png')
+                      .convert('RGB'), dtype=np.float32)
+    d = changes([rest] + ims, (300, 60, 140, 55))[1:]
+    up = next(i for i, v in enumerate(d) if v < 1.5)
+    first = next(i for i, v in enumerate(d) if i > up and v > 1.5)
+    i = min(first + 4, len(fs) - 1)
+    while i > first and abs(d[i] - d[first + 1]) > 0.35 * d[first + 1]:
+        i -= 1
+    shutil.copy(fs[i], f'{SP}/lgw/{side}_held_navitem.png')
+    print(f'{side:12} nav item  ', ' '.join(f'{v:.0f}' for v in d), '->', i)
+
+
 for side in sys.argv[2:]:
+    if os.path.isdir(f'{SP}/shots/{side}_hold_baritem'):
+        held_item(side)
     names = ['bar'] if side == 'lgw_premium' else list(RUNS)
     for n in names:
         fs, ims = frames(f'{side}_{RUNS[n]}')

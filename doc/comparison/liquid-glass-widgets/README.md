@@ -10,9 +10,9 @@ harness is in [harness/](harness/) and is easy to rerun.
 
 | | Version | Setup |
 |---|---|---|
-| UIKit | iOS 26.5 | Native views in the same app: `UITabBar`, `UIGlassEffect`, `UIButton` glass configurations, `UISwitch`, `UISlider`, `UISegmentedControl`, `UIAlertController`, sheet and popover presentations, `UIMenu` |
-| Liquidum | 1.0.2 | Defaults |
-| liquid_glass_widgets | 1.22.0 | As its README says: `LiquidGlassWidgets.initialize()` and `LiquidGlassWidgets.wrap()`. Default sizes, colors and quality, except: `GlassThemeData.ios26()` (see [Limits](#limits)); the buttons take UIKit's heights and padding (see [Buttons](#buttons)); the tab bar shows UIKit's SF Symbols in its default 24pt icon box; tinted widgets take UIKit's tint. The tab bar is in a `GlassScaffold`, and was also run with `quality: GlassQuality.premium` (see [Tab bar](#tab-bar)). |
+| UIKit | iOS 26.5 | Native views in the same app: `UITabBar`, `UIGlassEffect`, `UIButton` glass configurations, `UISwitch`, `UISlider`, `UISegmentedControl`, `UIAlertController`, sheet and popover presentations, `UIMenu`, `UINavigationBar` and `UIToolbar` in a `UINavigationController` |
+| Liquidum | 1.0.2 | Defaults. The toolbars are from `main`, with a fix that will ship in 1.0.3 (see [Fixed in Liquidum 1.0.3](#fixed-in-liquidum-103)). |
+| liquid_glass_widgets | 1.22.0 | As its README says: `LiquidGlassWidgets.initialize()` and `LiquidGlassWidgets.wrap()`. Default sizes, colors and quality, except: `GlassThemeData.ios26()` (see [Limits](#limits)); the buttons take UIKit's heights and padding (see [Buttons](#buttons)); the tab bar shows UIKit's SF Symbols in its default 24pt icon box; tinted widgets take UIKit's tint. The tab bar is in a `GlassScaffold` with `edgeFade: false`, as there is no scroll view under it, and was also run with `quality: GlassQuality.premium` (see [Tab bar](#tab-bar)). The navigation bars are `GlassAppBar.pinned` with `GlassBarItem`s, and pages with a large title or scrolled content start it 116pt down, where UIKit's starts (see [Navigation bars and toolbars](#navigation-bars-and-toolbars)). |
 
 Everything was captured on 2026-11-27 on the iPhone 17 Pro Max simulator
 (iOS 26.5) with Flutter 3.47.8 and Impeller on Metal, with the app in English.
@@ -44,6 +44,23 @@ status bar). 0 means identical. Lower is closer to UIKit.
 | Sheet, medium detent | **3.1** | 25.6 |
 | Popover | **2.8** | 30.5 |
 | Pull-down menu | **20.4** | 30.7 |
+| Navigation bar, inline title, over color blocks | **11.0** | 21.7 |
+| Navigation bar, inline title, over white | **13.2** | 19.9 |
+| Navigation bar, inline title, dark mode | **7.8** | 32.0 |
+| Navigation bar, large title, over color blocks | **9.4** | 30.8 |
+| Navigation bar, large title, over white | **11.7** | 40.2 |
+| Navigation bar, large title, dark mode | **6.7** | 30.0 |
+| Navigation bar, content scrolled under it | **8.1** | 36.4 |
+| Navigation bar, one item | **9.3** | 18.4 |
+| Navigation bar, two items | **11.0** | 21.7 |
+| Navigation bar, three items | **21.2** | 30.1 |
+| Navigation bar, holding an item | **8.5** | 23.1 |
+| Toolbar, two items | **6.9** | 49.0 |
+| Toolbar, four items | **12.5** | 51.1 |
+
+The two-items bar is the inline bar over color blocks. Liquidum's four-item
+toolbar is from `main`; Liquidum 1.0.2 scores 24.2 there (see
+[Fixed in Liquidum 1.0.3](#fixed-in-liquidum-103)).
 
 The rest scenes for controls are over color blocks. Over white and in dark
 mode, the means were 10.1 and 9.6 for Liquidum and 32.2 and 33.7 for
@@ -186,13 +203,52 @@ no arrow.
 - liquid_glass_widgets' menu is 200pt wide, with taller rows and clearer
   glass. UIKit's is 250pt wide.
 
+## Navigation bars and toolbars
+
+![Navigation bars](11-navigation-bar.jpg)
+
+![Content scrolled under the bar](12-scroll-edge.jpg)
+
+![Bar items](13-bar-items.jpg)
+
+![Toolbars](14-toolbar.jpg)
+
+Each scene is a root page titled "Title", over the color blocks unless
+noted, with the items on the right of the bar or in a toolbar. The scores
+cover the bar's band below the status bar, or the bottom 106pt for
+toolbars.
+
+- liquid_glass_widgets' side uses `GlassAppBar.pinned`, whose
+  `GlassBarItem`s mirror `UIBarButtonItem`: adjacent items share one piece of
+  glass, as in UIKit. Its large title is a `GlassLargeTitle` in a
+  `CustomScrollView`. Neither it nor `GlassScaffold` moves the content below
+  the bar, so the harness starts it 116pt down, where UIKit's content
+  starts.
+- Its item group is smaller than UIKit's and sits closer to the screen's
+  edge. In dark mode it stays light where UIKit's turns dark.
+- With content scrolled under the bar, UIKit blurs and darkens what is
+  behind the bar. liquid_glass_widgets fades the content out toward the
+  page's color, `GlassScaffold`'s default soft edge with the iOS 26 theme.
+  Its iOS 27 scroll-under surface (`surfaceStyle:
+  GlassAppBarSurfaceStyle.fullBlur`, which draws
+  `GlassAppBarScrollUnderSurface`) scores 40.7.
+- Holding an item, UIKit's group swells and the held item fades almost
+  away. liquid_glass_widgets' group swells too, and its item stays as it
+  is.
+- UIKit puts each toolbar item on a glass circle of its own, with no bar
+  behind them. liquid_glass_widgets' `GlassToolbar` is one glass bar across
+  the screen with the icons on it.
+- Both packages were given the same CupertinoIcons where UIKit shows SF
+  Symbols. The folder is narrower than UIKit's, so Liquidum's three-item
+  group is about 5pt narrower than UIKit's.
+
 ## Beyond the look
 
 - **Widgets.** liquid_glass_widgets has many more: text fields, search
   bars, list sections and tiles, swipe actions, toasts, progress indicators,
   page controls, steppers and more. Liquidum covers only UIKit's glass
-  widgets: the ones above, plus navigation bars and toolbars, the context
-  menu, the edit menu and the date picker.
+  widgets: the ones above, plus the context menu, the edit menu and the
+  date picker.
 - **Platforms.** liquid_glass_widgets runs on iOS, Android, macOS, web,
   Windows and Linux, with a lighter shader where Impeller isn't available.
   Liquidum refracts on iOS and Android with Impeller and falls back to plain
@@ -239,6 +295,21 @@ from that run.
   Liquidum 1.0.2 does the same. The held slider went from 11.9 to 3.6
   (liquid_glass_widgets: 8.1), and the held switch from 17.5 to 10.8.
 
+## Fixed in Liquidum 1.0.3
+
+Comparing navigation bars and toolbars turned up one Liquidum problem,
+fixed on `main` for 1.0.3:
+
+- **Toolbar items between flexible spaces were misplaced.** UIKit gives
+  each flexible space an equal share of the toolbar's free width when more
+  than one item or group sits between the first and the last, or when the
+  one between them is a group. Only a single item alone between them is
+  centered on the bar. Liquidum spread the middle items' centers evenly
+  across the bar instead: 8pt off UIKit's with four icons and up to 17pt
+  off with items of different widths. Measured in eight layouts of icons,
+  text items and groups, Liquidum now places them within 0.5pt of UIKit. The
+  four-item toolbar went from 24.2 to 12.5.
+
 ## Limits
 
 - **iOS 26.5 only.** The simulator here has no iOS 27, so
@@ -248,9 +319,8 @@ from that run.
   colors, which it lets you change. Some differences above are its own design
   choices, not mistakes.
 - **One device, the simulator.**
-- **Not compared yet:** navigation bars and toolbars, the context menu, the
-  edit menu, the date picker, and motion over time (only resting and held
-  states are shown).
+- **Not compared yet:** the context menu, the edit menu, the date picker,
+  and motion over time (only resting and held states are shown).
 
 ## How it was measured
 
@@ -268,6 +338,9 @@ point.
   popovers and menus are a native page presented the standard way, with
   Liquidum's side in
   [menus_comparison.dart](../../../example/lib/menus_comparison.dart).
+  Navigation bars and toolbars are a native `UINavigationController` page,
+  with Liquidum's side in
+  [bars_comparison.dart](../../../example/lib/bars_comparison.dart).
 - liquid_glass_widgets' side is
   [harness/lgw_comparison.dart](harness/lgw_comparison.dart). To run it, add
   `liquid_glass_widgets: 1.22.0` to `example/pubspec.yaml` and copy the file

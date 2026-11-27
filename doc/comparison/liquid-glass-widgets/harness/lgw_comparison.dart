@@ -28,6 +28,25 @@
 // is the catalog's menus page as menus_comparison.dart's, with only its
 // ellipsis button (at 200,200, UIKit's 34.33pt glass circle) as a
 // GlassPullDownButton of the items ("Title/symbol[/d]", comma-separated).
+//
+//   barsroot [title=<t>] [nav=<items>] [tool=<items>] [large=1] [scroll=1]
+//            [offset=<pt>] [inset=<pt>] [bg=<background>] [style=dark]
+//            [fullblur=1]
+//
+// is bars_comparison.dart's root page (the catalog's native bars page) with
+// the package's bars: a GlassScaffold over the 44pt blocks (or white) whose
+// appBar is a GlassAppBar.pinned of GlassBarItems, the package's mirror of
+// UIBarButtonItem ("i:<symbol>" an icon, "t:<title>" a text item,
+// "p:<title>" a prominent one, "|" a GlassBarItem.spacer that splits the
+// group), and whose bottomBar is a GlassToolbar of GlassIconButtons ("~" a
+// Spacer). The icons are bars_comparison.dart's CupertinoIcons. Neither
+// GlassScaffold nor GlassLargeTitle pads the body's scroll view for the bar,
+// so its content starts below a spacer as tall as the status bar and the
+// bar's 44pt (or `inset=` points). `large=1` puts a GlassLargeTitle below
+// the spacer; `scroll=1` makes the body a 3000pt column of blocks, scrolled
+// `offset=` points past where it rests; `fullblur=1` sets the app bar's
+// GlassAppBarSurfaceStyle.fullBlur (its scroll-under surface, the iOS 27
+// default).
 // Writes `<tmp>/ready.txt` 2s after the first frame.
 import 'dart:async';
 import 'dart:io';
@@ -63,6 +82,19 @@ Future<void> main() async {
   WidgetsBinding.instance.addPostFrameCallback((_) {
     Timer(const Duration(seconds: 2), () => ready.writeAsStringSync('ready'));
   });
+  if (config.first == 'barsroot') {
+    final Map<String, String> o = <String, String>{
+      for (final String f in config.skip(1))
+        f.split('=').first: f.substring(f.indexOf('=') + 1),
+    };
+    runApp(
+      lgw.LiquidGlassWidgets.wrap(
+        theme: const lgw.GlassThemeData.ios26(),
+        child: _Bars(options: o),
+      ),
+    );
+    return;
+  }
   if (config.first == 'menus') {
     final Map<String, String> o = <String, String>{
       for (final String f in config.skip(1))
@@ -641,6 +673,8 @@ const Map<String, IconData> _symbols = <String, IconData>{
   'doc.on.doc': CupertinoIcons.doc_on_doc,
   'star': CupertinoIcons.star,
   'folder': CupertinoIcons.folder,
+  'plus': CupertinoIcons.add,
+  'ellipsis': CupertinoIcons.ellipsis,
 };
 
 /// The catalog's menus page: the ellipsis button with a pull-down menu.
@@ -757,6 +791,129 @@ class _Menus extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The catalog's root bars page with the package's navigation bar and
+/// toolbar.
+class _Bars extends StatefulWidget {
+  const _Bars({required this.options});
+
+  final Map<String, String> options;
+
+  @override
+  State<_Bars> createState() => _BarsState();
+}
+
+class _BarsState extends State<_Bars> {
+  final lgw.GlassLargeTitleController _large = lgw.GlassLargeTitleController();
+  late final ScrollController _scroll = ScrollController(
+    initialScrollOffset: double.tryParse(widget.options['offset'] ?? '') ?? 0,
+  );
+
+  @override
+  void dispose() {
+    _large.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  static void _none() {}
+
+  static Widget _icon(String part) =>
+      Icon(_symbols[part.replaceFirst('i:', '')] ?? CupertinoIcons.circle);
+
+  static String _text(String part) => part.substring(2).replaceAll('_', ' ');
+
+  List<lgw.GlassBarItem> _items(String spec) => <lgw.GlassBarItem>[
+    for (final String part in spec.split(','))
+      if (part == '|')
+        const lgw.GlassBarItem.spacer()
+      else if (part.startsWith('t:'))
+        lgw.GlassBarItem.text(title: _text(part), onTap: _none)
+      else if (part.startsWith('p:'))
+        lgw.GlassBarItem.text(
+          title: _text(part),
+          style: lgw.GlassBarItemStyle.prominent,
+          onTap: _none,
+        )
+      else
+        lgw.GlassBarItem.icon(icon: _icon(part), onTap: _none),
+  ];
+
+  List<Widget> _tools(String spec) => <Widget>[
+    for (final String part in spec.split(','))
+      if (part == '~')
+        const Spacer()
+      else
+        lgw.GlassIconButton(icon: _icon(part), onPressed: _none),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final Map<String, String> o = widget.options;
+    final String title = (o['title'] ?? 'List').replaceAll('_', ' ');
+    final bool dark = o['style'] == 'dark';
+    final Brightness brightness = dark ? Brightness.dark : Brightness.light;
+    final String bg = o['bg'] ?? 'blocks';
+    final bool large = o.containsKey('large');
+    final Widget body;
+    final double inset =
+        double.tryParse(o['inset'] ?? '') ??
+        MediaQueryData.fromView(View.of(context)).padding.top + 44;
+    if (o.containsKey('scroll')) {
+      body = SingleChildScrollView(
+        controller: _scroll,
+        child: Column(
+          children: <Widget>[
+            SizedBox(height: inset),
+            SizedBox(
+              height: 3000,
+              width: double.infinity,
+              child: CustomPaint(painter: _Pattern(bg)),
+            ),
+          ],
+        ),
+      );
+    } else if (large) {
+      body = CustomScrollView(
+        controller: _large.scrollController,
+        slivers: <Widget>[
+          SliverToBoxAdapter(child: SizedBox(height: inset)),
+          lgw.GlassLargeTitle(text: title, controller: _large),
+        ],
+      );
+    } else {
+      body = const SizedBox.expand();
+    }
+    return MediaQuery(
+      data: MediaQueryData.fromView(
+        View.of(context),
+      ).copyWith(platformBrightness: brightness),
+      child: CupertinoApp(
+        debugShowCheckedModeBanner: false,
+        theme: CupertinoThemeData(brightness: brightness),
+        home: lgw.GlassScaffold(
+          background: o.containsKey('scroll')
+              ? const ColoredBox(color: Color(0xFFFFFFFF))
+              : CustomPaint(painter: _Pattern(bg)),
+          appBar: lgw.GlassAppBar.pinned(
+            title: Text(title),
+            actions: o['nav'] == null
+                ? const <lgw.GlassBarItem>[]
+                : _items(o['nav']!),
+            largeTitleController: large ? _large : null,
+            surfaceStyle: o.containsKey('fullblur')
+                ? lgw.GlassAppBarSurfaceStyle.fullBlur
+                : lgw.GlassAppBarSurfaceStyle.automatic,
+          ),
+          bottomBar: o['tool'] == null
+              ? null
+              : lgw.GlassToolbar(children: _tools(o['tool']!)),
+          body: body,
+        ),
       ),
     );
   }
