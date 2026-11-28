@@ -71,7 +71,7 @@ body:
     attributes:
       label: Liquidum version
       description: From your pubspec.lock.
-      placeholder: "1.0.2"
+      placeholder: "1.0.3"
     validations:
       required: true
   - type: dropdown

@@ -1,4 +1,4 @@
-## 1.0.3 (unreleased)
+## 1.0.3
 
 A fix found by measuring Liquidum's navigation bars and toolbars against
 UIKit ([doc/comparison/liquid-glass-widgets](doc/comparison/liquid-glass-widgets)).

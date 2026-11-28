@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw, ImageFont
 D, OUT = sys.argv[1:3]
 K = 3
 FONT = '/System/Library/Fonts/SFNS.ttf'
-SIDES = [('apple', 'UIKit, iOS 26.5'), ('liq', 'Liquidum 1.0.2'),
+SIDES = [('apple', 'UIKit, iOS 26.5'), ('liq', 'Liquidum 1.0.3'),
          ('lgw', 'liquid_glass_widgets 1.22.0')]
 
 
@@ -60,11 +60,9 @@ def blank(box, text):
     return im
 
 
-def sheet(out, rows, scale=0.5, score=True, note=None, labels=None,
-          missing=None):
+def sheet(out, rows, scale=0.5, score=True, note=None, missing=None):
     """rows: (caption, scene, box in points, score box in points or None
-    [, {side: text}]); labels: the sides' headings, when not SIDES';
-    missing (or a row's dict): {side: text} for sides without the widget,
+    [, {side: text}]); missing (or a row's dict): {side: text} for sides without the widget,
     drawn as a gray cell with the text and no number."""
     gap, head, cap = 16, 64, 40
     crops = []
@@ -94,7 +92,7 @@ def sheet(out, rows, scale=0.5, score=True, note=None, labels=None,
         H += 44
     page = Image.new('RGB', (W, H), (255, 255, 255))
     d = ImageDraw.Draw(page)
-    for i, label in enumerate(labels or [label for _, label in SIDES]):
+    for i, (_, label) in enumerate(SIDES):
         d.text((gap + i * (w + gap) + w / 2, head / 2), label,
                font=font(26, 'Semibold'), fill=(29, 29, 31), anchor='mm')
     y = head
@@ -196,8 +194,7 @@ sheet('14-toolbar', [
     ('Toolbar with two items', 'nav_toolbar2', TOOLBAR, None),
     ('Toolbar with four items', 'nav_toolbar4', TOOLBAR, None),
 ], scale=0.62, note=('Numbers: RMS difference from UIKit in levels of 255 '
-                     '(0 is identical), over the area shown.'),
-      labels=[SIDES[0][1], 'Liquidum main (1.0.3 fix)', SIDES[2][1]])
+                     '(0 is identical), over the area shown.'))
 
 # The context menu, the date picker and the edit menu, each opened by its
 # own touch (a long press on the tile, a tap on the date) and settled.

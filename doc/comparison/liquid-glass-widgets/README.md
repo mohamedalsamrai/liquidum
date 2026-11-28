@@ -11,7 +11,7 @@ harness is in [harness/](harness/) and is easy to rerun.
 | | Version | Setup |
 |---|---|---|
 | UIKit | iOS 26.5 | Native views in the same app: `UITabBar`, `UIGlassEffect`, `UIButton` glass configurations, `UISwitch`, `UISlider`, `UISegmentedControl`, `UIAlertController`, sheet and popover presentations, `UIMenu`, `UINavigationBar` and `UIToolbar` in a `UINavigationController`, `UIContextMenuInteraction`, `UIDatePicker` (compact and inline), `UIEditMenuInteraction`. For motion, a native `UITabBarController` and controls page (see [Motion](#motion)). |
-| Liquidum | 1.0.2 | Defaults. The toolbars are from `main`, with a fix that will ship in 1.0.3 (see [Fixed in Liquidum 1.0.3](#fixed-in-liquidum-103)). |
+| Liquidum | 1.0.3 | Defaults. |
 | liquid_glass_widgets | 1.22.0 | As its README says: `LiquidGlassWidgets.initialize()` and `LiquidGlassWidgets.wrap()`. Default sizes, colors and quality, except: `GlassThemeData.ios26()` (see [Limits](#limits)); the buttons take UIKit's heights and padding (see [Buttons](#buttons)); the tab bar shows UIKit's SF Symbols in its default 24pt icon box; tinted widgets take UIKit's tint. The tab bar is in a `GlassScaffold` with `edgeFade: false`, as there is no scroll view under it, and was also run with `quality: GlassQuality.premium` (see [Tab bar](#tab-bar)). The navigation bars are `GlassAppBar.pinned` with `GlassBarItem`s, and pages with a large title or scrolled content start it 116pt down, where UIKit's starts (see [Navigation bars and toolbars](#navigation-bars-and-toolbars)). |
 
 Everything was captured on 2026-11-27 on the iPhone 17 Pro Max simulator
@@ -71,8 +71,8 @@ status bar). 0 means identical. Lower is closer to UIKit.
 picker, and liquid_glass_widgets has no edit menu, so the edit menu is
 UIKit against Liquidum only and counts in no liquid_glass_widgets number.
 
-The two-items bar is the inline bar over color blocks. Liquidum's four-item
-toolbar is from `main`; Liquidum 1.0.2 scores 24.2 there (see
+The two-items bar is the inline bar over color blocks. On the four-item
+toolbar, Liquidum 1.0.2 scored 24.2 (see
 [Fixed in Liquidum 1.0.3](#fixed-in-liquidum-103)).
 
 The rest scenes for controls are over color blocks. Over white and in dark
@@ -406,7 +406,7 @@ from that run.
 ## Fixed in Liquidum 1.0.3
 
 Comparing navigation bars and toolbars turned up one Liquidum problem,
-fixed on `main` for 1.0.3:
+fixed in 1.0.3:
 
 - **Toolbar items between flexible spaces were misplaced.** UIKit gives
   each flexible space an equal share of the toolbar's free width when more

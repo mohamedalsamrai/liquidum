@@ -16,7 +16,7 @@ import motion  # noqa: E402
 
 SP, OUT = sys.argv[1:3]
 SIDES = ['apple', 'liq', 'lgw']
-NAMES = ['UIKit, iOS 26.5', 'Liquidum 1.0.2', 'liquid_glass_widgets 1.22.0']
+NAMES = ['UIKit, iOS 26.5', 'Liquidum 1.0.3', 'liquid_glass_widgets 1.22.0']
 ROWS = ['UIKit', 'Liquidum', 'liquid_glass_\nwidgets']
 SHORT = ['UIKit', 'Liquidum', 'liquid_glass_widgets']
 COLORS = [motion.BLUE, motion.ORANGE, motion.AQUA]
