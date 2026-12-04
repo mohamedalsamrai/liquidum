@@ -2,7 +2,7 @@
 
 Liquidum is a Flutter package that rebuilds UIKit's iOS 26 glass from measurements of the native controls: the tab bar, navigation bars and toolbars, buttons, switches, sliders, segmented controls, menus, alerts, sheets and the date picker. Every change is judged by how close it gets to UIKit and whether it keeps the package fast and stable.
 
-CodeRabbit reads this file when it reviews pull requests. Coding agents working in the repository should follow it too.
+CodeRabbit reads this file when it reviews pull requests, and so does the Claude review workflow (`.github/workflows/claude-review.yml`). Coding agents working in the repository should follow it too.
 
 ## Commands
 
