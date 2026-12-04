@@ -226,7 +226,7 @@ class _GlassSheetState extends State<_GlassSheet>
       _press.step(dt);
     }
     if ((_press.target == 0 && _press.value < 0) ||
-        (_fill.value >= 1 && _press.value != 0)) {
+        (_opaque && _press.value != 0)) {
       _press.snap(0);
     }
     final _SheetGeometry? g = _geometry;
@@ -247,6 +247,10 @@ class _GlassSheetState extends State<_GlassSheet>
     }
     setState(() {});
   }
+
+  // Opaque, with no glass to swell: the fill is in, or settled within its
+  // tolerance of it (on the tick its spring settles it isn't yet snapped).
+  bool get _opaque => _fill.target == 1 && _fill.isSettled;
 
   // The sheet's height before its scale: its detent's (and the bottom
   // safe area), taller while dragged above its lowest.
@@ -340,7 +344,7 @@ class _GlassSheetState extends State<_GlassSheet>
   }
 
   void _pressDown(PointerDownEvent event) {
-    if (_dismissing || _fill.value >= 1) {
+    if (_dismissing || _opaque) {
       return;
     }
     _press

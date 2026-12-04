@@ -250,6 +250,25 @@ void main() {
       expect(find.text('Row 0'), findsNothing);
     });
 
+    testWidgets('lets go when the sheet turns opaque under a held finger', (
+      WidgetTester tester,
+    ) async {
+      await openList(tester);
+      final TestGesture g = await tester.startGesture(const Offset(220, 640));
+      await tester.pump(const Duration(milliseconds: 16));
+      // Turned on its side: the sheet now stands past halfway to the large
+      // detent, so it turns opaque, its fill settling after the swell.
+      tester.view.physicalSize = const Size(2868, 1320);
+      for (var i = 0; i < 90; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      final Rect held = drawn(tester);
+      await g.up();
+      await tester.pumpAndSettle();
+      expect(held, drawn(tester));
+    });
+
     testWidgets('builds the content once, not on every frame', (
       WidgetTester tester,
     ) async {
