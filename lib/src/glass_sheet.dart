@@ -41,10 +41,14 @@ class GlassSheetDetent {
 /// screen's; dragged toward the large detent it grows to the screen's
 /// width and, past halfway, turns opaque. Drag it between its detents, or
 /// down (or tap the dimmed screen) to dismiss it; `Navigator.pop` closes it
-/// too. Measured on iOS 26.5: the geometry, the springs and the glass.
+/// too. A finger on its glass swells it a little, as UIKit's interactive
+/// glass; once opaque it doesn't. Measured on iOS 26.5: the geometry, the
+/// springs and the glass.
 ///
 /// The content is laid out at the sheet's full width and current height
 /// (the bottom safe area in its [MediaQuery] padding) and scaled with it.
+/// [builder] runs when the sheet is shown; the sheet's own motion doesn't
+/// rebuild it.
 Future<T?> showGlassSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -159,13 +163,23 @@ class _GlassSheetState extends State<_GlassSheet>
     dampingRatio: 1,
     tolerance: 1e-3,
   );
-  // A finger on the sheet swells it, as UIKit's interactive glass.
-  final GlassSpring _press = GlassSpring.physical(
-    mass: 1,
-    stiffness: 541.5,
-    damping: 29.1,
+  // A finger on the sheet's glass swells it, as UIKit's interactive glass
+  // (4pt on its long side, before its inset's scale), for as long as the
+  // finger stays down, through a scroll of its content too. Let go, UIKit's
+  // swell falls on the glass's scale spring but stops at rest instead of
+  // undershooting. An opaque sheet (the large detent) has no glass and
+  // doesn't swell. Measured on UIKit's sheets 300 to 894pt tall, pressed
+  // and scrolling a UITableView.
+  final GlassSpring _press = GlassSpring(
+    response: _GlassPress.rise.$1,
+    dampingRatio: _GlassPress.rise.$2,
     tolerance: 1e-3,
   );
+  // The sheet's size before its scale, for its press variant.
+  Size _size = Size.zero;
+  // The app's content, built once: the springs rebuild the sheet every
+  // frame, and this keeps them from rebuilding the content too.
+  late final Widget _content = Builder(builder: widget.route.builder);
 
   bool _started = false;
   bool _presenting = true;
@@ -210,6 +224,10 @@ class _GlassSheetState extends State<_GlassSheet>
       }
       _fill.step(dt);
       _press.step(dt);
+    }
+    if ((_press.target == 0 && _press.value < 0) ||
+        (_fill.value >= 1 && _press.value != 0)) {
+      _press.snap(0);
     }
     final _SheetGeometry? g = _geometry;
     if (g != null && !_dismissing) {
@@ -322,18 +340,19 @@ class _GlassSheetState extends State<_GlassSheet>
   }
 
   void _pressDown(PointerDownEvent event) {
-    if (_dismissing) {
+    if (_dismissing || _fill.value >= 1) {
       return;
     }
     _press
-      ..configure(2 * math.pi / math.sqrt(541.5), 29.1 / (2 * math.sqrt(541.5)))
+      ..configure(_GlassPress.rise.$1, _GlassPress.rise.$2)
       ..target = 1;
     _wake();
   }
 
   void _pressUp(PointerEvent event) {
+    final (double response, double ratio) = _GlassPress.fall(_size);
     _press
-      ..configure(2 * math.pi / math.sqrt(246.7), 11.8 / (2 * math.sqrt(246.7)))
+      ..configure(response, ratio)
       ..target = 0;
     _wake();
   }
@@ -379,7 +398,10 @@ class _GlassSheetState extends State<_GlassSheet>
       screen.height - inset,
     );
     final Rect place = rest.shift(Offset(0, math.max(0.0, height - e)));
-    final double swell = 1 + _press.value * 4 / rest.width;
+    final Size size = _size = Size(screen.width, height);
+    final double swell = size.longestSide > 0
+        ? 1 + _press.value * _GlassPress.lift(size) / size.longestSide
+        : 1;
     final Rect visual = Rect.fromCenter(
       center: place.center,
       width: place.width * swell,
@@ -427,7 +449,7 @@ class _GlassSheetState extends State<_GlassSheet>
               data: MediaQuery.of(
                 context,
               ).copyWith(padding: EdgeInsets.only(bottom: padding.bottom)),
-              child: Builder(builder: widget.route.builder),
+              child: _content,
             ),
           ),
         ],

@@ -52,6 +52,25 @@ class _GlassPress extends ChangeNotifier {
   // The swell rises on the liquid lens's lift spring (8% over at 0.17s).
   static const (double, double) _liftSpring = (541.54, 29.09);
 
+  /// The swell's rise: the lift spring's response and damping ratio.
+  static final (double, double) rise = _spring(_liftSpring);
+
+  /// The swell's fall on release for glass of [size]: the variant's scale
+  /// spring's response and damping ratio, from small to large.
+  static (double, double) fall(Size size) {
+    final double t = largeness(size);
+    return _spring((
+      _smallSpring.$1 + (_largeSpring.$1 - _smallSpring.$1) * t,
+      _smallSpring.$2 + (_largeSpring.$2 - _smallSpring.$2) * t,
+    ));
+  }
+
+  // UIKit's (stiffness, damping), mass 1, as (response, damping ratio).
+  static (double, double) _spring((double, double) physical) => (
+    2 * math.pi / math.sqrt(physical.$1),
+    physical.$2 / (2 * math.sqrt(physical.$1)),
+  );
+
   // The wash and glow: up within a tenth of a second, down over half a
   // second, critically damped; the glow's spread as the tab bar's.
   static const (double, double) _pressRise = (0.095, 1.0);
@@ -128,10 +147,7 @@ class _GlassPress extends ChangeNotifier {
     _glow = position;
     _spread.snap(0);
     _swell
-      ..configure(
-        2 * math.pi / math.sqrt(_liftSpring.$1),
-        _liftSpring.$2 / (2 * math.sqrt(_liftSpring.$1)),
-      )
+      ..configure(rise.$1, rise.$2)
       ..target = _swollen;
     _press
       ..configure(_pressRise.$1, _pressRise.$2)
@@ -153,11 +169,7 @@ class _GlassPress extends ChangeNotifier {
       return;
     }
     _touch = null;
-    final double t = largeness(_size);
-    final double k = _smallSpring.$1 + (_largeSpring.$1 - _smallSpring.$1) * t;
-    final double c = _smallSpring.$2 + (_largeSpring.$2 - _smallSpring.$2) * t;
-    final double response = 2 * math.pi / math.sqrt(k);
-    final double ratio = c / (2 * math.sqrt(k));
+    final (double response, double ratio) = fall(_size);
     _swell
       ..configure(response, ratio)
       ..target = 1;

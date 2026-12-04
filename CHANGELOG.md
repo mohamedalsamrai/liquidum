@@ -1,3 +1,24 @@
+## Unreleased
+
+* Fix: a sheet from `showGlassSheet` no longer bounces after every touch on
+  its content, a scrolling list's included
+  ([#6](https://github.com/mohamedalsamrai/liquidum/issues/6)). Measured on
+  UIKit's sheet over a `UITableView`, pressed and scrolled, at heights from
+  300pt to the large detent:
+  * Let go, the swell stops at rest, as UIKit's does. Before, it sprang 28%
+    past rest and back.
+  * An opaque sheet, as at the large detent, doesn't swell: UIKit's has no
+    glass there to swell. Before, the full-screen sheet swelled under every
+    touch.
+  * The swell is 4pt on the sheet's long side, before its inset's scale, as
+    UIKit's is. Before, it was 4pt on the sheet's width as drawn, 22% more
+    at the medium detent.
+
+  UIKit's sheet does stay swollen while its content scrolls, so the
+  sheet still swells under a scroll at the medium detent.
+* Fix: the sheet's own motion no longer rebuilds its content. Before,
+  `builder` ran on every frame of the sheet's springs.
+
 ## 1.0.3
 
 A fix found by measuring Liquidum's navigation bars and toolbars against
