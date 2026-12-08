@@ -22,6 +22,7 @@ class GlassBackdrop extends StatefulWidget {
   /// The content, without the glass that floats over it.
   final Widget child;
 
+  // The backdrops in the tree, in the order they came in.
   static final Set<GlassBackdropState> _mounted = <GlassBackdropState>{};
 
   @override
@@ -138,10 +139,20 @@ class GlassBackdropState extends State<GlassBackdrop> {
     GlassBackdrop._mounted.add(this);
   }
 
+  // Out of the tree (its page popped, say), it is under no glass: until
+  // Flutter unmounts it at the end of the frame, glass painting in that
+  // frame must not ask for its render object (in debug that throws, and the
+  // glass stops drawing).
   @override
-  void dispose() {
+  void deactivate() {
     GlassBackdrop._mounted.remove(this);
-    super.dispose();
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    GlassBackdrop._mounted.add(this);
   }
 
   Rect? get _bounds {

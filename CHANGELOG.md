@@ -18,6 +18,13 @@
   sheet still swells under a scroll at the medium detent.
 * Fix: the sheet's own motion no longer rebuilds its content. Before,
   `builder` ran on every frame of the sheet's springs.
+* Fix: glass no longer disappears from a page after going back to it
+  ([#12](https://github.com/mohamedalsamrai/liquidum/issues/12)). Glass
+  that drew in the frame the page on top left (a button still settling,
+  say) asked that page's `GlassBackdrop` for its render object. In debug
+  builds that threw and the glass stopped drawing, along with its content,
+  until the app restarted. A `GlassBackdrop` that is leaving the tree is no
+  longer under any glass.
 
 ## 1.0.3
 
