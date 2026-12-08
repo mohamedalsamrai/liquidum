@@ -109,30 +109,51 @@ void main() {
     expect(shares.last, same(under));
   });
 
-  testWidgets('a backdrop moved in the tree is still under its glass', (
+  testWidgets('a backdrop moved in the tree keeps its place under glass', (
     WidgetTester tester,
   ) async {
-    final GlobalKey key = GlobalKey();
-    Widget tree({required bool wrapped}) {
+    final GlobalKey lower = GlobalKey();
+    final GlobalKey upper = GlobalKey();
+    // Two backdrops, the upper one over the left half of the lower one;
+    // the lower one is moved with its key.
+    Widget tree({required bool moved}) {
       final Widget backdrop = GlassBackdrop(
-        key: key,
+        key: lower,
         child: const SizedBox.expand(),
       );
       return Directionality(
         textDirection: TextDirection.ltr,
-        child: wrapped
-            ? Padding(padding: EdgeInsets.zero, child: backdrop)
-            : backdrop,
+        child: Stack(
+          children: <Widget>[
+            Positioned.fill(
+              child: moved
+                  ? Padding(padding: EdgeInsets.zero, child: backdrop)
+                  : backdrop,
+            ),
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 400,
+              child: GlassBackdrop(key: upper, child: const SizedBox.expand()),
+            ),
+          ],
+        ),
       );
     }
 
-    await tester.pumpWidget(tree(wrapped: false));
-    final State<StatefulWidget> state = tester.state(find.byKey(key));
-    await tester.pumpWidget(tree(wrapped: true));
-    expect(tester.state(find.byKey(key)), same(state));
+    await tester.pumpWidget(tree(moved: false));
+    final State<StatefulWidget> state = tester.state(find.byKey(lower));
+    await tester.pumpWidget(tree(moved: true));
+    expect(tester.state(find.byKey(lower)), same(state));
+    // Still under the glass where only it lies, and still under the other.
     expect(
-      glassBackdropUnder(const Rect.fromLTWH(10, 10, 20, 20)),
+      glassBackdropUnder(const Rect.fromLTWH(600, 100, 20, 20)),
       same(state),
+    );
+    expect(
+      glassBackdropUnder(const Rect.fromLTWH(100, 100, 20, 20)),
+      same(tester.state(find.byKey(upper))),
     );
   });
 }

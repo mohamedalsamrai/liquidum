@@ -22,7 +22,6 @@ class GlassBackdrop extends StatefulWidget {
   /// The content, without the glass that floats over it.
   final Widget child;
 
-  // The backdrops in the tree, in the order they came in.
   static final Set<GlassBackdropState> _mounted = <GlassBackdropState>{};
 
   @override
@@ -139,23 +138,35 @@ class GlassBackdropState extends State<GlassBackdrop> {
     GlassBackdrop._mounted.add(this);
   }
 
-  // Out of the tree (its page popped, say), it is under no glass: until
-  // Flutter unmounts it at the end of the frame, glass painting in that
-  // frame must not ask for its render object (in debug that throws, and the
-  // glass stops drawing).
+  // Whether it is in the tree. Out of it (its page popped, say), it is
+  // under no glass: until Flutter unmounts it at the end of the frame,
+  // glass painting in that frame must not ask for its render object (in
+  // debug that throws, and the glass stops drawing). Moved with a
+  // GlobalKey, it keeps its place among the backdrops.
+  bool _active = true;
+
   @override
   void deactivate() {
-    GlassBackdrop._mounted.remove(this);
+    _active = false;
     super.deactivate();
   }
 
   @override
   void activate() {
     super.activate();
-    GlassBackdrop._mounted.add(this);
+    _active = true;
+  }
+
+  @override
+  void dispose() {
+    GlassBackdrop._mounted.remove(this);
+    super.dispose();
   }
 
   Rect? get _bounds {
+    if (!_active) {
+      return null;
+    }
     final RenderObject? object = _boundary.currentContext?.findRenderObject();
     if (object is! RenderBox || !object.attached || !object.hasSize) {
       return null;
