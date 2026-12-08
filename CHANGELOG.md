@@ -35,6 +35,11 @@
   scrolling it away and back, and the back button during a push. Glass is
   now placed again in each frame it moves, without painting what is on it
   again.
+* Fix: the frost of glass beside a `GlassBackdrop` is no longer drawn past
+  the edge of a list that clips the glass. Glass that a list clips, or that
+  a `CompositedTransformFollower` places, now reads the screen itself
+  instead of sharing the backdrop's read, so its frost is clipped and
+  placed with it.
 
 ## 1.0.3
 

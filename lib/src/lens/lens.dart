@@ -576,7 +576,7 @@ class RenderLiquidLens extends RenderProxyBox {
     );
     final double resting = (1 - _lift).clamp(0.0, 1.0);
     final double lifted = (4 * _lift).clamp(0.0, 1.0);
-    if (program == null || !ui.ImageFilter.isShaderFilterSupported) {
+    if (program == null || !ShaderProgram.filtersSupported) {
       _clear();
       _paintPlain(context.canvas, shape, resting, lifted);
       return;
@@ -652,7 +652,7 @@ class RenderLiquidLens extends RenderProxyBox {
             dark: dark,
           ),
         );
-      pass.filter = ui.ImageFilter.shader(u.shader);
+      pass.filter = ShaderProgram.filter(u.shader);
     }
 
     final Matrix4 toScreen = Matrix4.diagonal3Values(

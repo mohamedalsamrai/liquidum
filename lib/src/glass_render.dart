@@ -397,7 +397,7 @@ class _GlassPasses {
       );
     }
     bounds = bounds.shift(offset);
-    if (!ui.ImageFilter.isShaderFilterSupported) {
+    if (!ShaderProgram.filtersSupported) {
       _paintPlain(context, offset, shapes, bounds, appearance);
       return const <_RenderGlassLabel>{};
     }
@@ -555,9 +555,12 @@ class _GlassPasses {
     final ui.Image atlas = _labelAtlas(masks);
     glassPass.shader.setImageSampler(1, atlas);
     frostPass.shader.setImageSampler(1, atlas);
-    // Each label's glyph box, in the owner's coordinates.
-    final labelBoxes = <Rect>[
-      for (final _RenderGlassLabel label in labels) label._boxIn(owner),
+    // Each label's glyph box, and the way from its coordinates to the
+    // owner's: put together with the owner's to the screen before the box
+    // is taken, so that turns that cancel out leave it as it was.
+    final labelBoxes = <(Matrix4, Rect)>[
+      for (final _RenderGlassLabel label in labels)
+        (label.getTransformTo(owner), label._bounds),
     ];
     for (var i = 0; i < maxLabels; i++) {
       if (i >= labels.length) {
@@ -626,7 +629,11 @@ class _GlassPasses {
       set(frostPass, 1, toScreen, k, glow);
       set(glassPass, 0, toScreen, k, glow);
       for (var i = 0; i < labelBoxes.length; i++) {
-        final Rect box = MatrixUtils.transformRect(toScreen, labelBoxes[i]);
+        final (Matrix4 toOwner, Rect glyphs) = labelBoxes[i];
+        final Rect box = MatrixUtils.transformRect(
+          toScreen.clone()..multiply(toOwner),
+          glyphs,
+        );
         glassPass.labelBoxes[i].set(box.left, box.top, box.width, box.height);
       }
       glassPass.frost.set(
@@ -637,8 +644,8 @@ class _GlassPasses {
       );
       final double sigma = optics.heavySigma * amount * k / devicePixelRatio;
       heavy.filter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma);
-      light.filter = ui.ImageFilter.shader(frostPass.shader);
-      glass.filter = ui.ImageFilter.shader(glassPass.shader);
+      light.filter = ShaderProgram.filter(frostPass.shader);
+      glass.filter = ShaderProgram.filter(glassPass.shader);
     }
 
     final Matrix4 toScreen = Matrix4.diagonal3Values(

@@ -1,6 +1,6 @@
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 
 /// Holds a painter's shader passes, and places them again wherever its
@@ -11,9 +11,13 @@ import 'package:flutter/rendering.dart';
 /// as it paints. A layer can move without its painter painting again,
 /// though: a list's items as it scrolls and a page as it slides in are moved
 /// behind their repaint boundaries, their layers kept. Passes placed only as
-/// they painted would go on drawing where they were. Each frame this layer
-/// is composited, it has [onPlace] place them again if the painter has moved
-/// on screen since they were placed, before they are drawn.
+/// they painted would go on drawing where they were.
+///
+/// Before each frame is composited, Flutter goes over the whole layer tree to
+/// find what changed. There this layer works out where its painter is on
+/// screen: if it moved, it has [onPlace] place the passes again, and they
+/// are drawn there in that frame. A layer that didn't move is kept as it was
+/// drawn, as any other.
 class ScreenAnchorLayer extends ContainerLayer {
   /// Places the passes for `toScreen`, from the painter's coordinates to the
   /// screen's physical pixels: sets their shaders' uniforms, and their
@@ -27,48 +31,67 @@ class ScreenAnchorLayer extends ContainerLayer {
   // What the passes were last placed for.
   Matrix4? _placed;
 
+  // Whether a layer above it only knows where it puts its children as it is
+  // composited (a FollowerLayer).
+  bool _belowFollower = false;
+
   /// Notes that the painter placed its passes for [toScreen] as it painted.
   void placedFor(Matrix4 toScreen) {
     _placed = toScreen;
   }
 
+  /// What the passes were last placed for.
+  @visibleForTesting
+  Matrix4? get debugPlacedFor => _placed;
+
   /// The painter's coordinates to the screen's physical pixels, from where
   /// this layer is in the layer tree now.
-  Matrix4 get toScreen =>
-      layerToScreen(this)..translateByDouble(origin.dx, origin.dy, 0, 1);
+  Matrix4 get toScreen {
+    final (Matrix4 m, bool belowFollower) = _toScreen(this);
+    _belowFollower = belowFollower;
+    return m..translateByDouble(origin.dx, origin.dy, 0, 1);
+  }
 
   /// Places the passes again if the painter has moved on screen since they
-  /// were last placed.
-  void follow() {
+  /// were last placed. Returns whether it did.
+  bool follow() {
     final Matrix4 now = toScreen;
     final Matrix4? placed = _placed;
     if (placed != null && _same(placed, now)) {
-      return;
+      return false;
     }
     _placed = now;
     onPlace?.call(now);
+    return true;
   }
 
-  // Composited every frame, whether or not its painter painted: it moves
-  // with layers above it that it is not told about.
+  // Called on every layer before each frame is composited, kept or not.
   @override
-  bool get alwaysNeedsAddToScene => true;
+  void updateSubtreeNeedsAddToScene() {
+    follow();
+    // Under a follower, where it is is known only as the frame is
+    // composited: it follows there, every frame.
+    if (_belowFollower) {
+      markNeedsAddToScene();
+    }
+    // The filters that placing set again are marked by now, so the layers
+    // between this one and them (their clips) are drawn again too, rather
+    // than kept as they were, old filters and all.
+    super.updateSubtreeNeedsAddToScene();
+  }
 
   @override
   void addToScene(ui.SceneBuilder builder) {
-    follow();
-    // Draws what placing the passes changed in this frame: the layers
-    // between this one and the filters placing set again (their clips),
-    // unchanged themselves, would otherwise be kept as last drawn, filters
-    // and all, and the passes drawn a frame late.
-    updateSubtreeNeedsAddToScene();
+    if (_belowFollower && follow()) {
+      super.updateSubtreeNeedsAddToScene();
+    }
     super.addToScene(builder);
   }
 }
 
 /// Draws passes of [anchor]'s painter that lie elsewhere in the layer tree
 /// (a glass's frost, drawn by the backdrop under it) where that painter is
-/// when the frame is composited, as [ScreenAnchorLayer] does its own.
+/// in each frame, as [ScreenAnchorLayer] does its own.
 ///
 /// Moved by an offset alone where it can be: a transform layer there would
 /// keep the engine from sharing the backdrop's reads. While [anchor] is not
@@ -77,30 +100,48 @@ class ScreenSlotLayer extends ContainerLayer {
   /// The layer of the painter whose passes these are.
   ScreenAnchorLayer? anchor;
 
-  // From the painter's coordinates to this layer's parent's, as last drawn.
-  Matrix4 _toParent = Matrix4.identity();
+  // From the painter's coordinates to this layer's parent's, as last drawn;
+  // null while it draws nothing.
+  Matrix4? _drawn;
 
-  // Composited every frame, as its anchor is.
-  @override
-  bool get alwaysNeedsAddToScene => true;
-
-  @override
-  void addToScene(ui.SceneBuilder builder) {
+  // Where it draws now: null while its painter is not drawn.
+  Matrix4? _where() {
     final ScreenAnchorLayer? anchor = this.anchor;
     final ContainerLayer? parent = this.parent;
     if (anchor == null || !anchor.attached || parent == null) {
+      return null;
+    }
+    final Matrix4? fromScreen = Matrix4.tryInvert(_toScreen(parent).$1);
+    return fromScreen?..multiply(anchor.toScreen);
+  }
+
+  // Called on every layer before each frame is composited, kept or not.
+  @override
+  void updateSubtreeNeedsAddToScene() {
+    final ScreenAnchorLayer? anchor = this.anchor;
+    if (anchor != null && anchor.attached) {
+      // This frame's place, though the painter's own layers come after
+      // this one.
+      anchor.follow();
+    }
+    final Matrix4? where = _where();
+    final Matrix4? drawn = _drawn;
+    if (where == null ? drawn != null : drawn == null || !_same(where, drawn)) {
+      markNeedsAddToScene();
+    }
+    super.updateSubtreeNeedsAddToScene();
+  }
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    final Matrix4? where = _where();
+    _drawn = where;
+    if (where == null) {
+      // Nothing, and nothing kept to be drawn again.
+      engineLayer = null;
       return;
     }
-    // This frame's place, though the painter's own layers are composited
-    // after this one, drawn this frame (see ScreenAnchorLayer.addToScene).
-    anchor.follow();
-    updateSubtreeNeedsAddToScene();
-    final Matrix4? fromScreen = Matrix4.tryInvert(layerToScreen(parent));
-    if (fromScreen == null) {
-      return;
-    }
-    _toParent = fromScreen..multiply(anchor.toScreen);
-    final Offset? shift = _asOffset(_toParent);
+    final Offset? shift = _asOffset(where);
     final ui.EngineLayer? old = engineLayer;
     if (shift != null) {
       engineLayer = builder.pushOffset(
@@ -110,7 +151,7 @@ class ScreenSlotLayer extends ContainerLayer {
       );
     } else {
       engineLayer = builder.pushTransform(
-        _toParent.storage,
+        where.storage,
         oldLayer: old is ui.TransformEngineLayer ? old : null,
       );
     }
@@ -120,19 +161,24 @@ class ScreenSlotLayer extends ContainerLayer {
 
   @override
   void applyTransform(Layer? child, Matrix4 transform) {
-    transform.multiply(_toParent);
+    final Matrix4? drawn = _drawn;
+    if (drawn != null) {
+      transform.multiply(drawn);
+    }
   }
 }
 
-/// From the coordinates [layer]'s children are drawn in to the screen's
-/// physical pixels (its root layer's parent's), from the current offsets and
-/// transforms of the layers above it.
-Matrix4 layerToScreen(ContainerLayer layer) {
+// From the coordinates [layer]'s children are drawn in to the screen's
+// physical pixels (its root layer's), from the current offsets and
+// transforms of the layers above it; and whether one of them is a
+// FollowerLayer, which only knows its transform as it is composited.
+(Matrix4, bool) _toScreen(ContainerLayer layer) {
   final chain = <ContainerLayer>[];
   for (ContainerLayer? l = layer; l != null; l = l.parent) {
     chain.add(l);
   }
   final Matrix4 m = Matrix4.identity();
+  var belowFollower = false;
   for (var i = chain.length - 1; i >= 0; i--) {
     final ContainerLayer l = chain[i];
     if (l is TransformLayer) {
@@ -145,10 +191,11 @@ Matrix4 layerToScreen(ContainerLayer layer) {
     } else if (l is OffsetLayer) {
       m.translateByDouble(l.offset.dx, l.offset.dy, 0, 1);
     } else if (i > 0) {
+      belowFollower = belowFollower || l is FollowerLayer;
       l.applyTransform(chain[i - 1], m);
     }
   }
-  return m;
+  return (m, belowFollower);
 }
 
 // Whether two transforms place a painter the same, to well under a pixel.

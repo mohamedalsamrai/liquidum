@@ -109,6 +109,62 @@ void main() {
     expect(shares.last, same(under));
   });
 
+  testWidgets('glass clipped, or following a leader, on its way to the '
+      "backdrop's side reads its own", (WidgetTester tester) async {
+    final inList = <GlassShare?>[];
+    final inOpenList = <GlassShare?>[];
+    final following = <GlassShare?>[];
+    final link = LayerLink();
+    Widget list(List<GlassShare?> shares, {required Clip clip}) => ListView(
+      clipBehavior: clip,
+      children: <Widget>[SizedBox(height: 50, child: _SharingGlass(shares))],
+    );
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          children: <Widget>[
+            const Positioned.fill(
+              child: GlassBackdrop(child: ColoredBox(color: Color(0xFF808080))),
+            ),
+            CompositedTransformTarget(
+              link: link,
+              child: const SizedBox(width: 10, height: 10),
+            ),
+            // A list's viewport clips its items: frost drawn by the
+            // backdrop wouldn't be, as an item scrolls past its edge.
+            Positioned(
+              left: 0,
+              top: 100,
+              width: 200,
+              height: 100,
+              child: list(inList, clip: Clip.hardEdge),
+            ),
+            Positioned(
+              left: 200,
+              top: 100,
+              width: 200,
+              height: 100,
+              child: list(inOpenList, clip: Clip.none),
+            ),
+            CompositedTransformFollower(
+              link: link,
+              offset: const Offset(0, 300),
+              child: SizedBox(
+                width: 50,
+                height: 50,
+                child: _SharingGlass(following),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    expect(inList.last, isNull);
+    expect(inOpenList.last, isNotNull);
+    expect(following.last, isNull);
+  });
+
   testWidgets('a backdrop moved in the tree keeps its place under glass', (
     WidgetTester tester,
   ) async {

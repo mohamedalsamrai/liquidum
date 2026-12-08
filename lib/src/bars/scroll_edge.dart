@@ -116,7 +116,7 @@ class _RenderScrollEdge extends RenderBox {
         }
       });
     }
-    if (program == null || !ui.ImageFilter.isShaderFilterSupported) {
+    if (program == null || !ShaderProgram.filtersSupported) {
       _anchor.layer = null;
       _clip.layer = null;
       _filter.layer = null;
@@ -148,7 +148,7 @@ class _RenderScrollEdge extends RenderBox {
         ..setFloat(2, line.dy)
         ..setFloat(4, ScrollEdgeEffect.sigma * k)
         ..setFloat(5, ScrollEdgeEffect.blurSigma * k);
-      filter.filter = ui.ImageFilter.shader(shader);
+      filter.filter = ShaderProgram.filter(shader);
     }
 
     final Matrix4 toScreen = Matrix4.diagonal3Values(_dpr, _dpr, 1)

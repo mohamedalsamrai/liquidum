@@ -91,8 +91,10 @@ void main() {
             child: GlassBackdrop(child: ColoredBox(color: Color(0xFF808080))),
           ),
           Positioned.fill(
+            // Unclipped: glass a list clips reads its own.
             child: ListView(
               controller: controller,
+              clipBehavior: Clip.none,
               children: <Widget>[
                 const SizedBox(height: 200),
                 Offstage(
@@ -123,6 +125,87 @@ void main() {
     await tester.pumpWidget(build(hidden: true));
     expect(log.frostFrames, 2);
   });
+
+  testWidgets('a pass that did not move is kept as drawn in frames that '
+      'change something else', (WidgetTester tester) async {
+    final log = _Log();
+    final color = ValueNotifier<Color>(const Color(0xFF000000));
+    addTearDown(color.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Column(
+          children: <Widget>[
+            RepaintBoundary(
+              child: SizedBox(width: 100, height: 40, child: _Pass(log)),
+            ),
+            RepaintBoundary(
+              child: ValueListenableBuilder<Color>(
+                valueListenable: color,
+                builder: (BuildContext context, Color value, Widget? child) =>
+                    SizedBox(
+                      width: 100,
+                      height: 40,
+                      child: ColoredBox(color: value),
+                    ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final int frames = log.anchorFrames;
+    final int drawn = log.drawn.length;
+
+    color.value = const Color(0xFFFFFFFF);
+    await tester.pump();
+    expect(log.anchorFrames, frames);
+    expect(log.drawn.length, drawn);
+  });
+
+  testWidgets('a pass under a CompositedTransformFollower is drawn where '
+      'its leader moved, in the same frame', (WidgetTester tester) async {
+    final log = _Log();
+    final link = LayerLink();
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          children: <Widget>[
+            ListView(
+              controller: controller,
+              children: <Widget>[
+                const SizedBox(height: 200),
+                CompositedTransformTarget(
+                  link: link,
+                  child: const SizedBox(height: 40),
+                ),
+                const SizedBox(height: 2000),
+              ],
+            ),
+            CompositedTransformFollower(
+              link: link,
+              showWhenUnlinked: false,
+              // A layer of its own between the follower's and the pass's,
+              // kept as the follower moves.
+              child: RepaintBoundary(
+                child: SizedBox(width: 100, height: 40, child: _Pass(log)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(log.drawnAt, _pixels(tester, const Offset(0, 200)));
+
+    controller.jumpTo(120);
+    await tester.pump();
+    expect(log.paints, 1);
+    expect(log.drawnAt, _pixels(tester, const Offset(0, 80)));
+  });
 }
 
 // [logical], in the screen's physical pixels.
@@ -138,6 +221,9 @@ Offset _slotOffset(ScreenSlotLayer slot) {
 
 class _Log {
   int paints = 0;
+
+  /// How many frames drew the pass's anchor (kept frames don't).
+  int anchorFrames = 0;
 
   /// The placements its pass was drawn with, frame by frame: from the
   /// pass's coordinates to the screen's pixels.
@@ -178,8 +264,7 @@ class _RenderPass extends RenderBox {
 
   final _Log log;
   final bool frost;
-  final LayerHandle<ScreenAnchorLayer> _anchor =
-      LayerHandle<ScreenAnchorLayer>();
+  final LayerHandle<_CountedAnchor> _anchor = LayerHandle<_CountedAnchor>();
   final LayerHandle<ClipRectLayer> _clip = LayerHandle<ClipRectLayer>();
   final LayerHandle<_Placed> _pass = LayerHandle<_Placed>();
   final LayerHandle<ScreenSlotLayer> _slot = LayerHandle<ScreenSlotLayer>();
@@ -214,7 +299,7 @@ class _RenderPass extends RenderBox {
     final Matrix4 toScreen = Matrix4.diagonal3Values(ratio, ratio, 1)
       ..multiply(getTransformTo(null));
     place(toScreen);
-    final ScreenAnchorLayer anchor = (_anchor.layer ??= ScreenAnchorLayer())
+    final ScreenAnchorLayer anchor = (_anchor.layer ??= _CountedAnchor(log))
       ..origin = offset
       ..onPlace = place
       ..placedFor(toScreen);
@@ -308,6 +393,19 @@ class _Frames extends ContainerLayer {
   @override
   void addToScene(ui.SceneBuilder builder) {
     log.frostFrames++;
+    super.addToScene(builder);
+  }
+}
+
+// An anchor that counts the frames it is drawn in.
+class _CountedAnchor extends ScreenAnchorLayer {
+  _CountedAnchor(this.log);
+
+  final _Log log;
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    log.anchorFrames++;
     super.addToScene(builder);
   }
 }

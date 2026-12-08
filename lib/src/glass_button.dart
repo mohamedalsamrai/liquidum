@@ -578,14 +578,10 @@ class _RenderGlassLabel extends RenderBox {
       _config != null &&
       hasSize &&
       _contentWidth > 0 &&
-      ui.ImageFilter.isShaderFilterSupported;
+      ShaderProgram.filtersSupported;
 
   /// The label's glyphs, as an alpha mask of its glyph box.
   ui.Image get _glyphMask => _mask ??= _buildMask();
-
-  /// The glyph box in [ancestor]'s coordinates.
-  Rect _boxIn(RenderObject ancestor) =>
-      MatrixUtils.transformRect(getTransformTo(ancestor), _bounds);
 
   /// The label's color times UIKit's offset (rgb) and its strength now.
   (double, double, double, double) get _vibrantColor {
@@ -780,7 +776,7 @@ class _RenderGlassLabel extends RenderBox {
         }
       });
     }
-    if (program == null || !ui.ImageFilter.isShaderFilterSupported) {
+    if (program == null || !ShaderProgram.filtersSupported) {
       _anchor.layer = null;
       _clip.layer = null;
       _filter.layer = null;
@@ -827,7 +823,7 @@ class _RenderGlassLabel extends RenderBox {
         ..setFloat(3, screen.top)
         ..setFloat(4, screen.width)
         ..setFloat(5, screen.height);
-      filter.filter = ui.ImageFilter.shader(shader);
+      filter.filter = ShaderProgram.filter(shader);
     }
 
     final double dpr = c.devicePixelRatio;
