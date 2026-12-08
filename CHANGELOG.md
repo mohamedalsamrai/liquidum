@@ -25,6 +25,16 @@
   builds that threw and the glass stopped drawing, along with its content,
   until the app restarted. A `GlassBackdrop` that is leaving the tree is no
   longer under any glass.
+* Fix: glass in a scrolling list, or on a page sliding in or out, now moves
+  with it ([#15](https://github.com/mohamedalsamrai/liquidum/issues/15)).
+  Glass told its shaders where it was on screen only as it painted, and
+  lists and page transitions move what they hold without painting it again.
+  So the glass stayed where it had been, showing only where that overlapped
+  where it now was, or not at all: the glass of cards in a `ListView`,
+  switch and slider thumbs, the segmented control's selection after
+  scrolling it away and back, and the back button during a push. Glass is
+  now placed again in each frame it moves, without painting what is on it
+  again.
 
 ## 1.0.3
 

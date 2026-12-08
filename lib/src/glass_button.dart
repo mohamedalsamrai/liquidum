@@ -483,6 +483,8 @@ class _RenderGlassLabel extends RenderBox {
   _GlassLabel? _config;
   ui.Image? _mask;
   ui.FragmentShader? _shader;
+  final LayerHandle<ScreenAnchorLayer> _anchor =
+      LayerHandle<ScreenAnchorLayer>();
   final LayerHandle<ClipRectLayer> _clip = LayerHandle<ClipRectLayer>();
   final LayerHandle<BackdropFilterLayer> _filter =
       LayerHandle<BackdropFilterLayer>();
@@ -581,9 +583,9 @@ class _RenderGlassLabel extends RenderBox {
   /// The label's glyphs, as an alpha mask of its glyph box.
   ui.Image get _glyphMask => _mask ??= _buildMask();
 
-  /// The glyph box on screen (global logical pixels).
-  Rect get _screenBox =>
-      MatrixUtils.transformRect(getTransformTo(null), _bounds);
+  /// The glyph box in [ancestor]'s coordinates.
+  Rect _boxIn(RenderObject ancestor) =>
+      MatrixUtils.transformRect(getTransformTo(ancestor), _bounds);
 
   /// The label's color times UIKit's offset (rgb) and its strength now.
   (double, double, double, double) get _vibrantColor {
@@ -779,6 +781,7 @@ class _RenderGlassLabel extends RenderBox {
       });
     }
     if (program == null || !ui.ImageFilter.isShaderFilterSupported) {
+      _anchor.layer = null;
       _clip.layer = null;
       _filter.layer = null;
       if (_strength < 1) {
@@ -795,6 +798,7 @@ class _RenderGlassLabel extends RenderBox {
     }
     if (_hosted) {
       // The glass under it draws it.
+      _anchor.layer = null;
       _clip.layer = null;
       _filter.layer = null;
       return;
@@ -802,15 +806,7 @@ class _RenderGlassLabel extends RenderBox {
     final ui.Image mask = _mask ??= _buildMask();
     final ui.FragmentShader shader = _shader ??= program.fragmentShader();
     final Rect bounds = _bounds.shift(offset);
-    // The mask's box in capture pixels: the label's box on screen.
-    final Matrix4 toRoot = getTransformTo(null);
-    final Rect screen = MatrixUtils.transformRect(toRoot, _bounds);
-    final double dpr = c.devicePixelRatio;
     shader
-      ..setFloat(2, screen.left * dpr)
-      ..setFloat(3, screen.top * dpr)
-      ..setFloat(4, screen.width * dpr)
-      ..setFloat(5, screen.height * dpr)
       ..setFloat(6, _gain)
       ..setFloat(7, _lumaWeight)
       ..setFloat(8, _scale)
@@ -820,23 +816,45 @@ class _RenderGlassLabel extends RenderBox {
       ..setFloat(12, _offset * c.color.b)
       ..setFloat(13, 0)
       ..setImageSampler(1, mask);
-    _clip.layer = context.pushClipRect(true, Offset.zero, bounds, (
-      PaintingContext context,
-      Offset _,
-    ) {
-      final BackdropFilterLayer layer =
-          (_filter.layer ??= BackdropFilterLayer())
-            ..filter = ui.ImageFilter.shader(shader);
-      context.pushLayer(
-        layer,
-        (PaintingContext context, Offset offset) {},
-        Offset.zero,
-      );
-    }, oldLayer: _clip.layer);
+    final BackdropFilterLayer filter = _filter.layer ??= BackdropFilterLayer();
+    // The mask's box in capture pixels: the label's box on screen, where it
+    // is as each frame is composited (see ScreenAnchorLayer).
+    final Rect glyphs = _bounds;
+    void place(Matrix4 toScreen) {
+      final Rect screen = MatrixUtils.transformRect(toScreen, glyphs);
+      shader
+        ..setFloat(2, screen.left)
+        ..setFloat(3, screen.top)
+        ..setFloat(4, screen.width)
+        ..setFloat(5, screen.height);
+      filter.filter = ui.ImageFilter.shader(shader);
+    }
+
+    final double dpr = c.devicePixelRatio;
+    final Matrix4 toScreen = Matrix4.diagonal3Values(dpr, dpr, 1)
+      ..multiply(getTransformTo(null));
+    place(toScreen);
+    final ScreenAnchorLayer anchor = (_anchor.layer ??= ScreenAnchorLayer())
+      ..origin = offset
+      ..onPlace = place
+      ..placedFor(toScreen);
+    context.pushLayer(anchor, (PaintingContext context, Offset _) {
+      _clip.layer = context.pushClipRect(true, Offset.zero, bounds, (
+        PaintingContext context,
+        Offset _,
+      ) {
+        context.pushLayer(
+          filter,
+          (PaintingContext context, Offset offset) {},
+          Offset.zero,
+        );
+      }, oldLayer: _clip.layer);
+    }, Offset.zero);
   }
 
   @override
   void dispose() {
+    _anchor.layer = null;
     _clip.layer = null;
     _filter.layer = null;
     _mask?.dispose();

@@ -45,6 +45,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import '../screen_anchor.dart';
 import '../shader_program.dart';
 import '../tab_bar/appearance.dart';
 import '../tab_bar/decoration.dart';
@@ -530,11 +531,14 @@ class RenderLiquidLens extends RenderProxyBox {
 
   _LensUniforms? _uniforms;
   final BackdropKey _ownCapture = BackdropKey();
+  final LayerHandle<ScreenAnchorLayer> _anchor =
+      LayerHandle<ScreenAnchorLayer>();
   final LayerHandle<ClipRectLayer> _clip = LayerHandle<ClipRectLayer>();
   final LayerHandle<BackdropFilterLayer> _pass =
       LayerHandle<BackdropFilterLayer>();
 
   void _clear() {
+    _anchor.layer = null;
     _clip.layer = null;
     _pass.layer = null;
   }
@@ -581,21 +585,6 @@ class RenderLiquidLens extends RenderProxyBox {
       program.fragmentShader(),
     );
 
-    // The lens's geometry in the capture's pixels: physical pixels of the
-    // pass the backdrop is captured from.
-    final Matrix4 toRoot = getTransformTo(null);
-    final double pointSize =
-        _devicePixelRatio *
-        (MatrixUtils.transformPoint(toRoot, const Offset(1, 0)) -
-                MatrixUtils.transformPoint(toRoot, Offset.zero))
-            .distance;
-    final Rect global = MatrixUtils.transformRect(toRoot, lens);
-    final Rect lensPixels = Rect.fromLTRB(
-      global.left * _devicePixelRatio,
-      global.top * _devicePixelRatio,
-      global.right * _devicePixelRatio,
-      global.bottom * _devicePixelRatio,
-    );
     // The lens's optics are in its own points: scaled by its flex.
     final double lensScale = math.sqrt(_flexScale.width * _flexScale.height);
     final GlassAppearance colors = _colors;
@@ -603,13 +592,6 @@ class RenderLiquidLens extends RenderProxyBox {
     final (double, double, double) pill = colors.pill;
     final bool dark = colors.isDark;
     u
-      ..pass.set(1, 0, pointSize, _ovalization)
-      ..lens.set(
-        lensPixels.center.dx,
-        lensPixels.center.dy,
-        lensPixels.width / 2,
-        lensPixels.height / 2,
-      )
       ..optics.set(_lift, lensScale, 1, _stages.toDouble())
       ..lensRim.set(rim.$1, rim.$2, rim.$3, 0)
       ..pill.set(pill.$1, pill.$2, pill.$3, 0)
@@ -630,21 +612,59 @@ class RenderLiquidLens extends RenderProxyBox {
       ..shade.set(_shadowColor.r, _shadowColor.g, _shadowColor.b, 0)
       // UIKit's small lens's dark highlight matrix (its glass filter's,
       // light; the lift in dark fitted to its thumb over a dark page).
-      ..rimShade.set(3.436, 0.859, dark ? -0.034 : -1.2906, _optics.rimShade)
-      ..setTints(
-        decorationTint(
-          _indicator,
-          lensPixels,
-          textDirection: _textDirection,
-          dark: dark,
-        ),
-        decorationTint(
-          _decoration,
-          lensPixels,
-          textDirection: _textDirection,
-          dark: dark,
-        ),
-      );
+      ..rimShade.set(3.436, 0.859, dark ? -0.034 : -1.2906, _optics.rimShade);
+    final BackdropFilterLayer pass = (_pass.layer ??= BackdropFilterLayer())
+      ..backdropKey = _backdropKey ?? _ownCapture;
+
+    // The lens's geometry in the capture's pixels: physical pixels of the
+    // pass the backdrop is captured from. Placed as it paints, and again by
+    // its anchor wherever its layers are composited without it painting
+    // again (in a list that scrolls, on a page that slides in).
+    final GlassDecoration indicator = _indicator;
+    final GlassDecoration decoration = _decoration;
+    final TextDirection textDirection = _textDirection;
+    final double ovalization = _ovalization;
+    void place(Matrix4 toScreen) {
+      final double pointSize =
+          (MatrixUtils.transformPoint(toScreen, const Offset(1, 0)) -
+                  MatrixUtils.transformPoint(toScreen, Offset.zero))
+              .distance;
+      final Rect lensPixels = MatrixUtils.transformRect(toScreen, lens);
+      u
+        ..pass.set(1, 0, pointSize, ovalization)
+        ..lens.set(
+          lensPixels.center.dx,
+          lensPixels.center.dy,
+          lensPixels.width / 2,
+          lensPixels.height / 2,
+        )
+        ..setTints(
+          decorationTint(
+            indicator,
+            lensPixels,
+            textDirection: textDirection,
+            dark: dark,
+          ),
+          decorationTint(
+            decoration,
+            lensPixels,
+            textDirection: textDirection,
+            dark: dark,
+          ),
+        );
+      pass.filter = ui.ImageFilter.shader(u.shader);
+    }
+
+    final Matrix4 toScreen = Matrix4.diagonal3Values(
+      _devicePixelRatio,
+      _devicePixelRatio,
+      1,
+    )..multiply(getTransformTo(null));
+    place(toScreen);
+    final ScreenAnchorLayer anchor = (_anchor.layer ??= ScreenAnchorLayer())
+      ..origin = offset
+      ..onPlace = place
+      ..placedFor(toScreen);
 
     // The decorations' drop shadows go under the lens, into what it reads
     // (around its shape only).
@@ -653,19 +673,17 @@ class RenderLiquidLens extends RenderProxyBox {
 
     // The lens, over its child and whatever lies behind, with UIKit's
     // shadow around it.
-    _clip.layer = context.pushClipRect(
-      needsCompositing,
-      offset,
-      lens.inflate(_shadowMargin),
-      (PaintingContext context, Offset offset) {
-        final BackdropFilterLayer layer =
-            (_pass.layer ??= BackdropFilterLayer())
-              ..filter = ui.ImageFilter.shader(u.shader)
-              ..backdropKey = _backdropKey ?? _ownCapture;
-        context.pushLayer(layer, _paintNothing, offset);
-      },
-      oldLayer: _clip.layer,
-    );
+    context.pushLayer(anchor, (PaintingContext context, Offset offset) {
+      _clip.layer = context.pushClipRect(
+        needsCompositing,
+        offset,
+        lens.inflate(_shadowMargin),
+        (PaintingContext context, Offset offset) {
+          context.pushLayer(pass, _paintNothing, offset);
+        },
+        oldLayer: _clip.layer,
+      );
+    }, offset);
 
     paintGlassInnerShadows(
       context.canvas,
