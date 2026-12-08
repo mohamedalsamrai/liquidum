@@ -138,6 +138,25 @@ class GlassBackdropState extends State<GlassBackdrop> {
     GlassBackdrop._mounted.add(this);
   }
 
+  // Whether it is in the tree. Out of it (its page popped, say), it is
+  // under no glass: until Flutter unmounts it at the end of the frame,
+  // glass painting in that frame must not ask for its render object (in
+  // debug that throws, and the glass stops drawing). Moved with a
+  // GlobalKey, it keeps its place among the backdrops.
+  bool _active = true;
+
+  @override
+  void deactivate() {
+    _active = false;
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _active = true;
+  }
+
   @override
   void dispose() {
     GlassBackdrop._mounted.remove(this);
@@ -145,6 +164,9 @@ class GlassBackdropState extends State<GlassBackdrop> {
   }
 
   Rect? get _bounds {
+    if (!_active) {
+      return null;
+    }
     final RenderObject? object = _boundary.currentContext?.findRenderObject();
     if (object is! RenderBox || !object.attached || !object.hasSize) {
       return null;

@@ -66,4 +66,128 @@ void main() {
     expect(share(onOver1), isNull);
     expect(share(elsewhere), isNull);
   });
+
+  testWidgets('glass painting in the frame a backdrop leaves the tree shares '
+      'the backdrop still under it', (WidgetTester tester) async {
+    final shares = <GlassShare?>[];
+    // Two pages' backdrops, the one on top popped; the glass beside them
+    // paints in every frame, as moving glass does.
+    Widget pages({required bool top}) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: Stack(
+        children: <Widget>[
+          const Positioned.fill(
+            key: Key('under'),
+            child: GlassBackdrop(child: SizedBox.expand()),
+          ),
+          if (top)
+            const Positioned.fill(
+              key: Key('top'),
+              child: GlassBackdrop(child: SizedBox.expand()),
+            ),
+          Positioned(
+            key: const Key('glass'),
+            left: 100,
+            top: 100,
+            width: 50,
+            height: 50,
+            child: _SharingGlass(shares),
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(pages(top: false));
+    final GlassShare? under = shares.last;
+    expect(under, isNotNull);
+    await tester.pumpWidget(pages(top: true));
+    expect(shares.last, isNot(same(under)));
+    final int painted = shares.length;
+    await tester.pumpWidget(pages(top: false));
+    expect(tester.takeException(), isNull);
+    expect(shares, hasLength(painted + 1));
+    expect(shares.last, same(under));
+  });
+
+  testWidgets('a backdrop moved in the tree keeps its place under glass', (
+    WidgetTester tester,
+  ) async {
+    final GlobalKey lower = GlobalKey();
+    final GlobalKey upper = GlobalKey();
+    // Two backdrops, the upper one over the left half of the lower one;
+    // the lower one is moved with its key.
+    Widget tree({required bool moved}) {
+      final Widget backdrop = GlassBackdrop(
+        key: lower,
+        child: const SizedBox.expand(),
+      );
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          children: <Widget>[
+            Positioned.fill(
+              child: moved
+                  ? Padding(padding: EdgeInsets.zero, child: backdrop)
+                  : backdrop,
+            ),
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 400,
+              child: GlassBackdrop(key: upper, child: const SizedBox.expand()),
+            ),
+          ],
+        ),
+      );
+    }
+
+    await tester.pumpWidget(tree(moved: false));
+    final State<StatefulWidget> state = tester.state(find.byKey(lower));
+    await tester.pumpWidget(tree(moved: true));
+    expect(tester.state(find.byKey(lower)), same(state));
+    // Still under the glass where only it lies, and still under the other.
+    expect(
+      glassBackdropUnder(const Rect.fromLTWH(600, 100, 20, 20)),
+      same(state),
+    );
+    expect(
+      glassBackdropUnder(const Rect.fromLTWH(100, 100, 20, 20)),
+      same(tester.state(find.byKey(upper))),
+    );
+  });
+}
+
+/// Glass as it paints: it looks for the backdrop it shares its reads with,
+/// and paints again in every frame.
+class _SharingGlass extends LeafRenderObjectWidget {
+  const _SharingGlass(this.shares);
+
+  final List<GlassShare?> shares;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderSharingGlass(shares);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    renderObject.markNeedsPaint();
+  }
+}
+
+class _RenderSharingGlass extends RenderBox {
+  _RenderSharingGlass(this.shares);
+
+  final List<GlassShare?> shares;
+
+  @override
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    shares.add(glassShareFor(this, localToGlobal(Offset.zero) & size));
+  }
 }
