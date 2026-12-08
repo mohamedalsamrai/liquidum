@@ -7,7 +7,9 @@ name: Claude Review
 #
 # A pull request is reviewed when it's opened, reopened or marked ready for
 # review, and again after every push to it. Comment `@claude review` on it
-# for another review.
+# for another review. Each review posts a new comment, so it shows up (and
+# notifies) as a review of that push, and answers in the threads of
+# Claude's earlier inline comments that the new commits fix.
 #
 # Only pull requests from this repository's own branches are reviewed. Those
 # from forks get no secrets from GitHub, and the action refuses them anyway,
@@ -72,20 +74,34 @@ jobs:
             - Read the pull request with `gh pr view --comments` and its
               diff with `gh pr diff`, then the files it changes, for the
               code around the diff and the other widgets that share it.
-            - You may have reviewed it before, at an earlier push: your
-              summary is among the comments. Don't repeat a problem you
-              already reported; report only new ones.
+              Its head commit is in `gh pr view --json headRefOid`.
+            - You may have reviewed it before, at an earlier push. Your
+              summaries are among the comments. Your inline comments, by
+              `claude[bot]`, and the replies to them are listed by
+              `gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number || github.event.issue.number }}/comments --paginate`.
+              Don't repeat a problem you already reported; report only
+              new ones.
             - Report only real problems: bugs, regressions, cases the change
               doesn't handle, missing tests, and breaks of the rules in
               AGENTS.md. Don't report formatting or analyzer findings (CI
               runs both) or style preferences that aren't in AGENTS.md.
-            - Put each problem in an inline comment on its line: what goes
-              wrong, in which case, and how to fix it. Suggest a test that
-              would show it when that helps.
-            - Then post one short summary with
-              `gh pr comment --edit-last --create-if-none`, which replaces
-              your earlier one: what the pull request changes, what you
-              found, and which problems from your earlier review the new
-              commits fix. If you found nothing, say so in one line.
+            - Put each new problem in an inline comment on its line: what
+              goes wrong, in which case, and how to fix it. Suggest a test
+              that would show it when that helps.
+            - For each problem from an earlier inline comment of yours that
+              the new commits fix, reply in its thread, in one line, with
+              the commit that fixes it:
+              `gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number || github.event.issue.number }}/comments -F in_reply_to=COMMENT_ID -f body='Fixed in 1a2b3c4: ...'`.
+              Don't reply where you already have, or to a problem that
+              isn't fixed.
+            - Then post a new comment with `gh pr comment`, not
+              `--edit-last`, so that each review shows up, and notifies,
+              as a review of its push:
+              - on your first review of the pull request: what it changes,
+                in two or three sentences, and what you found;
+              - on a later one: "Reviewed" and the head commit's short
+                hash, the new problems you found or that there are none,
+                and which of your earlier problems are fixed and which are
+                still open. A few lines at most.
           claude_args: |
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number || github.event.issue.number }}/comments:*)"
