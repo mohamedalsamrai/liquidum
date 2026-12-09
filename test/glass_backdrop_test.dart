@@ -1,5 +1,7 @@
-import 'package:flutter/widgets.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquidum/liquidum.dart';
 import 'package:liquidum/src/glass_backdrop.dart';
 
 void main() {
@@ -165,6 +167,107 @@ void main() {
     expect(following.last, isNull);
   });
 
+  testWidgets('glass reads the tab that is shown, not a tab kept out of '
+      'sight', (WidgetTester tester) async {
+    final tabs = GlassTabController();
+    addTearDown(tabs.dispose);
+    const light = Key('light');
+    const dark = Key('dark');
+    await tester.pumpWidget(
+      CupertinoApp(
+        home: GlassTabScaffold(
+          controller: tabs,
+          tabs: const <GlassTab>[
+            GlassTab(
+              icon: CupertinoIcons.sun_max,
+              label: 'Light',
+              page: GlassBackdrop(
+                key: light,
+                child: ColoredBox(color: Color(0xFFFFFFFF)),
+              ),
+            ),
+            GlassTab(
+              icon: CupertinoIcons.moon,
+              label: 'Dark',
+              page: GlassBackdrop(
+                key: dark,
+                child: ColoredBox(color: Color(0xFF000000)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    // The dark tab's page is built as it is first shown, after the light
+    // one's, and kept out of sight once the light tab is shown again.
+    tabs.index = 1;
+    await tester.pumpAndSettle();
+    tabs.index = 0;
+    await tester.pumpAndSettle();
+    const glass = Rect.fromLTWH(100, 100, 40, 40);
+    expect(glassBackdropUnder(glass), same(tester.state(find.byKey(light))));
+    // Glass over it reads it as light.
+    final double? luma = await tester.runAsync<double?>(
+      () => glassBackdropUnder(glass)!.meanLuma(glass),
+    );
+    expect(luma, closeTo(1, 0.01));
+  });
+
+  testWidgets('a backdrop under an Opacity at zero, or kept alive out of a '
+      "list's view, lies under no glass", (WidgetTester tester) async {
+    const faded = Key('faded');
+    const kept = Key('kept');
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          children: <Widget>[
+            const Positioned(
+              left: 0,
+              top: 0,
+              width: 300,
+              height: 300,
+              child: Opacity(
+                opacity: 0,
+                child: GlassBackdrop(key: faded, child: SizedBox.expand()),
+              ),
+            ),
+            Positioned(
+              left: 400,
+              top: 0,
+              width: 300,
+              height: 300,
+              child: ListView(
+                controller: scroll,
+                children: const <Widget>[
+                  _KeptAlive(
+                    child: SizedBox(
+                      height: 300,
+                      child: GlassBackdrop(key: kept, child: SizedBox.expand()),
+                    ),
+                  ),
+                  SizedBox(height: 3000),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    const overFaded = Rect.fromLTWH(100, 100, 20, 20);
+    const overList = Rect.fromLTWH(500, 100, 20, 20);
+    expect(glassBackdropUnder(overFaded), isNull);
+    expect(glassBackdropUnder(overList), same(tester.state(find.byKey(kept))));
+    // Scrolled out of view, the list keeps it without drawing it.
+    scroll.jumpTo(1000);
+    await tester.pump();
+    expect(find.byKey(kept, skipOffstage: false), findsOneWidget);
+    expect(glassBackdropUnder(overFaded), isNull);
+    expect(glassBackdropUnder(overList), isNull);
+  });
+
   testWidgets('a backdrop moved in the tree keeps its place under glass', (
     WidgetTester tester,
   ) async {
@@ -245,5 +348,27 @@ class _RenderSharingGlass extends RenderBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     shares.add(glassShareFor(this, localToGlobal(Offset.zero) & size));
+  }
+}
+
+/// Kept alive by a list it is scrolled out of.
+class _KeptAlive extends StatefulWidget {
+  const _KeptAlive({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_KeptAlive> createState() => _KeptAliveState();
+}
+
+class _KeptAliveState extends State<_KeptAlive>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }

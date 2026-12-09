@@ -40,6 +40,13 @@
   a `CompositedTransformFollower` places, now reads the screen itself
   instead of sharing the backdrop's read, so its frost is clipped and
   placed with it.
+* Fix: glass in a `GlassTabScaffold` now takes its light or dark look from
+  the tab that is shown
+  ([#19](https://github.com/mohamedalsamrai/liquidum/issues/19)). Before,
+  it could read the page of another tab, kept hidden under the shown one:
+  the tab bar stayed dark over a white page, and glass on the page turned
+  dark or light as it scrolled, after what lay at that place on the hidden
+  page.
 
 ## 1.0.3
 
