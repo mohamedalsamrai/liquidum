@@ -11,6 +11,14 @@ class SearchPage extends StatelessWidget {
   /// The search field's text (the tab bar's search field edits it).
   final TextEditingController query;
 
+  // A place's page, over the tab bar, as UIKit's hidesBottomBarWhenPushed.
+  static void _open(BuildContext context, Place p) =>
+      Navigator.of(context, rootNavigator: true).push(
+        CupertinoPageRoute<void>(
+          builder: (BuildContext context) => PlacePage(place: p),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final EdgeInsets pad = MediaQuery.paddingOf(context);
@@ -51,25 +59,29 @@ class SearchPage extends StatelessWidget {
                   scrollDirection: Axis.horizontal,
                   children: <Widget>[
                     for (final Place p in places.reversed.take(5))
-                      Padding(
-                        padding: const EdgeInsets.only(right: 12),
-                        child: SizedBox(
-                          width: 128,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              SizedBox(
-                                height: 128,
-                                child: Photo(p.photo, radius: 20),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                p.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 15, color: label),
-                              ),
-                            ],
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _open(context, p),
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 12),
+                          child: SizedBox(
+                            width: 128,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                SizedBox(
+                                  height: 128,
+                                  child: Photo(p.photo, radius: 20),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  p.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 15, color: label),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -82,11 +94,7 @@ class SearchPage extends StatelessWidget {
             for (final Place p in found)
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () => Navigator.of(context, rootNavigator: true).push(
-                  CupertinoPageRoute<void>(
-                    builder: (BuildContext context) => PlacePage(place: p),
-                  ),
-                ),
+                onTap: () => _open(context, p),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 7),
                   child: Row(
