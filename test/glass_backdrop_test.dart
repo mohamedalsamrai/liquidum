@@ -112,8 +112,10 @@ void main() {
     expect(shares.last, same(under));
   });
 
-  testWidgets('glass clipped, or following a leader, on its way to the '
-      "backdrop's side reads its own", (WidgetTester tester) async {
+  testWidgets('glass in a list that clips it shares, glass following a '
+      "leader on its way to the backdrop's side reads its own", (
+    WidgetTester tester,
+  ) async {
     final inList = <GlassShare?>[];
     final inOpenList = <GlassShare?>[];
     final following = <GlassShare?>[];
@@ -134,8 +136,8 @@ void main() {
               link: link,
               child: const SizedBox(width: 10, height: 10),
             ),
-            // A list's viewport clips its items: frost drawn by the
-            // backdrop wouldn't be, as an item scrolls past its edge.
+            // A list's viewport clips its items: the frost drawn by the
+            // backdrop is clipped as they are (see glass_moves_test).
             Positioned(
               left: 0,
               top: 100,
@@ -163,9 +165,75 @@ void main() {
         ),
       ),
     );
-    expect(inList.last, isNull);
+    expect(inList.last, isNotNull);
     expect(inOpenList.last, isNotNull);
+    // Where a follower puts it is known only as the frame is composited.
     expect(following.last, isNull);
+  });
+
+  testWidgets('glass takes the backdrop it is drawn beside: a bar the page, '
+      "the page's cards a photo in it", (WidgetTester tester) async {
+    final page = GlobalKey<GlassBackdropState>();
+    final photo = GlobalKey<GlassBackdropState>();
+    final card = <GlassShare?>[];
+    final bar = <GlassShare?>[];
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          children: <Widget>[
+            // The page: a photo, and a list of cards over it.
+            Positioned.fill(
+              child: GlassBackdrop(
+                key: page,
+                child: Stack(
+                  children: <Widget>[
+                    Positioned.fill(
+                      child: GlassBackdrop(
+                        key: photo,
+                        child: const ColoredBox(color: Color(0xFF808080)),
+                      ),
+                    ),
+                    ListView(
+                      children: <Widget>[
+                        SizedBox(height: 50, child: _SharingGlass(card)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            // The page's bar, over the page (and the photo in it).
+            Positioned(
+              left: 0,
+              top: 500,
+              width: 200,
+              height: 40,
+              child: _SharingGlass(bar),
+            ),
+          ],
+        ),
+      ),
+    );
+    expect(card.last, isNotNull, reason: "the card shares the photo's reads");
+    expect(bar.last, isNotNull, reason: "the bar shares the page's");
+    expect(identical(card.last, bar.last), isFalse);
+
+    // Its light or dark look comes from the same backdrop.
+    Rect global(RenderBox box) => box.localToGlobal(Offset.zero) & box.size;
+    final List<RenderBox> glass = tester
+        .renderObjectList<RenderBox>(find.byType(_SharingGlass))
+        .toList();
+    final RenderBox cardGlass = glass.first;
+    final RenderBox barGlass = glass.last;
+    expect(
+      glassBackdropUnder(global(cardGlass), cardGlass),
+      same(photo.currentState),
+    );
+    expect(
+      glassBackdropUnder(global(barGlass), barGlass),
+      same(page.currentState),
+    );
   });
 
   testWidgets('glass reads the tab that is shown, not a tab kept out of '

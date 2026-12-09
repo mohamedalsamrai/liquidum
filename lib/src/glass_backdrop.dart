@@ -15,7 +15,12 @@ import 'glass.dart' show glassIsDarkOf;
 /// Wrap only the content, not the glass itself: glass finds the backdrop that
 /// lies under it, typically a sibling painted before it in a [Stack]. All
 /// the glass over a backdrop then reads the screen once for its frost,
-/// instead of once each, which keeps a page with many glass smooth.
+/// instead of once each, which keeps a page with many glass smooth. Glass
+/// in a list that scrolls over it shares too.
+///
+/// A [GlassPage]'s own backdrop holds all its content, glass and all. For
+/// glass in the page to share, wrap what it lies over: the photo under a
+/// list of glass cards, say.
 class GlassBackdrop extends StatefulWidget {
   /// Marks [child] as content that glass floats over.
   const GlassBackdrop({super.key, required this.child});
@@ -29,18 +34,26 @@ class GlassBackdrop extends StatefulWidget {
   State<GlassBackdrop> createState() => GlassBackdropState();
 }
 
-/// The most recently mounted backdrop that lies under [rect], in global
-/// logical coordinates, of those drawn: one kept out of sight (the page of
-/// a tab that is not shown, say) lies under no glass.
-GlassBackdropState? glassBackdropUnder(Rect rect) {
+/// The backdrop that lies under [rect], in global logical coordinates, of
+/// those drawn (one kept out of sight, as the page of a tab that is not
+/// shown, lies under no glass): the most recently mounted one that [glass]
+/// is drawn beside, if it is beside one, else the most recently mounted.
+///
+/// Beside a backdrop, glass is drawn over it: a page's bar over the page,
+/// not a photo in the page that the page's cards are beside.
+GlassBackdropState? glassBackdropUnder(Rect rect, [RenderObject? glass]) {
   GlassBackdropState? found;
+  GlassBackdropState? beside;
   for (final GlassBackdropState backdrop in GlassBackdrop._mounted) {
     final Rect? bounds = backdrop._bounds;
     if (bounds != null && bounds.overlaps(rect)) {
       found = backdrop;
+      if (glass != null && backdrop._besideOf(glass)) {
+        beside = backdrop;
+      }
     }
   }
-  return found;
+  return beside ?? found;
 }
 
 // Whether [object] is drawn. In the tree, laid out and where it would be,
@@ -91,13 +104,14 @@ class GlassShare {
 /// Glass shares when it is drawn over a [GlassBackdrop] from beside it (a
 /// sibling of the backdrop, or within one, as in a [Stack]): it sees the
 /// backdrop and the frost of all such glass, but not other glass (glass
-/// does not see glass, as in UIKit). Glass inside the backdrop, or
-/// elsewhere (where content may be drawn between the backdrop and it),
-/// glass clipped or following a leader on its way to the backdrop's side
-/// (in a list's viewport, under a [CompositedTransformFollower]), and glass
-/// over glass drawn before it, reads its own.
+/// does not see glass, as in UIKit). Its frost, drawn by the backdrop, is
+/// clipped as the glass is (by a list's viewport, say). Glass inside the
+/// backdrop, or elsewhere (where content may be drawn between the backdrop
+/// and it), glass following a leader on its way to the backdrop's side
+/// (under a [CompositedTransformFollower]), and glass over glass drawn
+/// before it, reads its own.
 GlassShare? glassShareFor(RenderObject glass, Rect rect) {
-  final GlassBackdropState? backdrop = glassBackdropUnder(rect);
+  final GlassBackdropState? backdrop = glassBackdropUnder(rect, glass);
   if (backdrop == null || backdrop._holds(glass)) {
     return null;
   }
@@ -108,20 +122,17 @@ GlassShare? glassShareFor(RenderObject glass, Rect rect) {
     return null;
   }
   var within = false;
-  RenderObject child = glass;
   for (RenderObject? o = glass.parent; o != null; o = o.parent) {
     if (identical(o, beside)) {
       within = true;
       break;
     }
-    // Its frost, drawn by the backdrop, would be neither clipped as the
-    // glass is (cut off at a list's edge, say) nor where a follower puts
-    // the glass, which it learns only as the frame is composited.
-    if (o is RenderFollowerLayer ||
-        o.describeApproximatePaintClip(child) != null) {
+    // Its frost, drawn by the backdrop, takes the glass's clips as each
+    // frame is composited (see ScreenSlotLayer), but would not be where a
+    // follower puts the glass, which it learns only then.
+    if (o is RenderFollowerLayer) {
       return null;
     }
-    child = o;
   }
   // Its frost is drawn in the backdrop's coordinates: only moved, not
   // turned or scaled from them.
@@ -148,6 +159,21 @@ class GlassBackdropState extends State<GlassBackdrop> {
   final GlobalKey _boundary = GlobalKey();
   final GlobalKey _host = GlobalKey();
   late final GlassShare _share = GlassShare._(this);
+
+  // Whether [glass] is drawn beside the backdrop: within its host's parent
+  // (in the Stack it is in, say), not within the backdrop.
+  bool _besideOf(RenderObject glass) {
+    final RenderObject? beside = _share.host?.parent;
+    if (beside == null || _holds(glass)) {
+      return false;
+    }
+    for (RenderObject? o = glass.parent; o != null; o = o.parent) {
+      if (identical(o, beside)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   // Whether [object] is part of the backdrop.
   bool _holds(RenderObject object) {
@@ -466,7 +492,7 @@ class _GlassBrightnessState extends State<GlassBrightness>
       box.getTransformTo(null),
       Offset.zero & box.size,
     );
-    final GlassBackdropState? backdrop = glassBackdropUnder(rect);
+    final GlassBackdropState? backdrop = glassBackdropUnder(rect, box);
     if (backdrop == null) {
       return;
     }

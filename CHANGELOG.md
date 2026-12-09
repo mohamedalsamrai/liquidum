@@ -108,6 +108,16 @@
   it then, holding up that frame: as a list first scrolled under a bar (the
   scroll edge's shader), or as the first popover opened (its shadow's). Now
   they all load, and compile, with the app's first glass.
+* Fix: glass in a list that scrolls over a `GlassBackdrop` shares the
+  backdrop's reads of the screen, as other glass over it does
+  ([#28](https://github.com/mohamedalsamrai/liquidum/issues/28)). It read
+  the screen twice for itself, so a page of glass cards over a photo was
+  slow to draw: on the iOS simulator, the showcase's Home took 16 to 19ms
+  of raster time a frame as it scrolled, now 14ms, and its Glass tab 19.6ms,
+  now 14.9ms. The frost the backdrop draws for it is clipped by the list,
+  as the glass is. And glass takes the backdrop it is drawn beside: a
+  page's bar the page's, and cards in the page a `GlassBackdrop` around
+  the photo they are over.
 
 ## 1.0.3
 

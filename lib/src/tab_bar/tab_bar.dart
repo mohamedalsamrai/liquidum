@@ -349,6 +349,7 @@ class _GlassTabBarState extends State<GlassTabBar>
         box.getTransformTo(null),
         Offset.zero & box.size,
       ),
+      box,
     );
     if (backdrop == null) {
       return;

@@ -160,8 +160,10 @@ void main() {
     expect(_slotOffset(slot), const Offset(0, 80));
   });
 
-  testWidgets('glass scrolled across the edge of a list that clips it draws '
-      'its own frost, clipped with it', (WidgetTester tester) async {
+  testWidgets('glass scrolled across the edge of a list that clips it shares '
+      "its backdrop's reads, its frost clipped with it", (
+    WidgetTester tester,
+  ) async {
     final controller = ScrollController();
     addTearDown(controller.dispose);
     await _pumpWithShaders(
@@ -193,26 +195,25 @@ void main() {
     // Half of it above the list's top edge.
     controller.jumpTo(80);
     await tester.pump();
-    expect(
-      tester.layers.whereType<ScreenSlotLayer>(),
-      isEmpty,
-      reason: "no frost drawn by the backdrop, outside the list's clip",
-    );
     final ScreenAnchorLayer anchor = _anchors(tester).single;
-    expect(_filters(anchor), hasLength(3), reason: 'its frost and its glass');
-    final clips = <Rect>[
-      for (ContainerLayer? l = anchor.parent; l != null; l = l.parent)
-        if (l is ClipRectLayer) l.clipRect!,
-    ];
-    expect(
-      clips.map((Rect r) => r.size),
-      contains(const Size(800, 300)),
-      reason: "under the list's clip",
-    );
+    expect(_filters(anchor), hasLength(1), reason: 'its glass, not its frost');
     expect(
       _origin(anchor),
       Offset(0, 100 + 50 - 80) * tester.view.devicePixelRatio,
     );
+    // Its frost, drawn by the backdrop where the glass is, under the list's
+    // clip there: the list's top edge, 30 points into the glass.
+    final ScreenSlotLayer slot = tester.layers
+        .whereType<ScreenSlotLayer>()
+        .single;
+    expect(_slotOffset(slot), const Offset(0, 100 + 50 - 80));
+    expect(slot.debugClips, <Object>[const Rect.fromLTWH(0, 30, 800, 300)]);
+
+    // Scrolled back into the list, under its clip all the same.
+    controller.jumpTo(0);
+    await tester.pump();
+    expect(_slotOffset(slot), const Offset(0, 150));
+    expect(slot.debugClips, <Object>[const Rect.fromLTWH(0, -50, 800, 300)]);
   });
 
   testWidgets("a page's bar glass still shares the page's backdrop", (
