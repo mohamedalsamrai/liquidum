@@ -93,6 +93,15 @@
   black over a light backdrop, and a label could disagree with its glass.
   Glass whose size changes its look (past 64pt it keeps the system's) now
   tells its content, labels included, at once.
+* Fix: a `GlassPage` pushed over a `GlassTabScaffold`, on the navigator
+  around it (so that it hides the tab bar, as UIKit's
+  `hidesBottomBarWhenPushed`), now keeps the bars of the selected tab's
+  page, as a page pushed in the tab does
+  ([#22](https://github.com/mohamedalsamrai/liquidum/issues/22)). Its back
+  button materializes in place on the push and goes in place on the pop,
+  and the platters morph from one page's to the other's, fixed on the
+  screen while the page slides. Before, the pushed page's bars slid in and
+  out with it, the back button from the screen's right edge.
 
 ## 1.0.3
 

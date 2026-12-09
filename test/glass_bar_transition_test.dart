@@ -108,6 +108,110 @@ void main() {
     expect(find.text('Detail'), findsNothing);
   });
 
+  testWidgets("a page pushed over a tab scaffold's page keeps the bar too, "
+      "as UIKit's hidesBottomBarWhenPushed", (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(440, 956);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 62, bottom: 34);
+    addTearDown(tester.view.reset);
+    navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      CupertinoApp(
+        navigatorKey: navigator,
+        home: GlassTabScaffold(
+          tabs: <GlassTab>[
+            GlassTab(
+              icon: CupertinoIcons.house,
+              label: 'Home',
+              page: GlassPage(
+                title: 'List',
+                actions: icons(<IconData>[CupertinoIcons.add]),
+                child: const SizedBox.expand(),
+              ),
+            ),
+            const GlassTab(
+              icon: CupertinoIcons.star,
+              label: 'Other',
+              page: SizedBox.expand(),
+            ),
+          ],
+        ),
+      ),
+    );
+    // On the root navigator, over the tabs and their bar: the page under
+    // is in the tab's own navigator.
+    push(icons(<IconData>[CupertinoIcons.ellipsis, CupertinoIcons.share]));
+    await frames(tester, 6);
+    final List<Rect> glass = morphing(tester);
+    expect(glass, isNotEmpty, reason: 'the bar goes from page to page');
+    // The back button materializing at its place, not riding the page.
+    expectRect(glass.first, const Rect.fromLTWH(20, 62, 44, 44), 0.1);
+    for (var i = 0; i < 6; i++) {
+      await frames(tester, 2);
+      expect(morphing(tester).last.right, inInclusiveRange(419, 430));
+    }
+    await tester.pumpAndSettle();
+    expect(morphing(tester), isEmpty);
+    expect(find.text('Detail'), findsOneWidget);
+
+    navigator.currentState!.pop();
+    await frames(tester, 5);
+    expect(morphing(tester), isNotEmpty);
+    await tester.pumpAndSettle();
+    expect(find.text('Detail'), findsNothing);
+  });
+
+  testWidgets("a page pushed over a tab scaffold goes from the selected tab's "
+      'page, not from a hidden one', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(440, 956);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 62, bottom: 34);
+    addTearDown(tester.view.reset);
+    navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      CupertinoApp(
+        navigatorKey: navigator,
+        home: GlassTabScaffold(
+          tabs: <GlassTab>[
+            GlassTab(
+              icon: CupertinoIcons.house,
+              label: 'Home',
+              page: GlassPage(
+                title: 'List',
+                actions: icons(<IconData>[CupertinoIcons.add]),
+                child: const SizedBox.expand(),
+              ),
+            ),
+            GlassTab(
+              icon: CupertinoIcons.star,
+              label: 'Other',
+              page: GlassPage(
+                title: 'Saved',
+                actions: icons(<IconData>[
+                  CupertinoIcons.ellipsis,
+                  CupertinoIcons.share,
+                ]),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    // The first tab's page stays, hidden, under the second.
+    await tester.tap(find.text('Other').first);
+    await tester.pumpAndSettle();
+    push(icons(<IconData>[CupertinoIcons.ellipsis, CupertinoIcons.share]));
+    await frames(tester, 6);
+    // The second tab's platter is the pushed page's: it stays as it is. From
+    // the hidden tab's "+", it would be swelling from 54pt wide.
+    final Rect platter = morphing(tester).last;
+    expect(platter.width, greaterThan(80));
+    expect(platter.right, inInclusiveRange(419, 430));
+    await tester.pumpAndSettle();
+    expect(find.text('Detail'), findsOneWidget);
+  });
+
   testWidgets('a platter on one page only melts into its neighbor', (
     WidgetTester tester,
   ) async {
