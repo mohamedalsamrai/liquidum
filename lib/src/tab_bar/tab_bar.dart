@@ -583,6 +583,8 @@ class _GlassTabBarState extends State<GlassTabBar>
     // selected while the search tab is.
     final GlassTabItem shown =
         items[_physics.selectedIndex.clamp(0, items.length - 1)];
+    // Whether the platter is collapsed into the minimized bar's circle.
+    final bool collapsed = widget.minimized || _searchOpen;
     final GlassTabBarDebugOptions debug = GlassTabBarDebug.of(context);
     Widget layer(GlassTabItem item, TabLayer layer) => debug.hideContent
         ? const SizedBox()
@@ -645,37 +647,55 @@ class _GlassTabBarState extends State<GlassTabBar>
         // One child per tab and layer: each layer's tabs in slot order; then
         // the search tab's icon, the minimized bar's icon, and the accessory.
         children: <Widget>[
+          // Screen readers find the tabs while the bar shows them, and the
+          // minimized bar's circle while it is collapsed into it.
           for (var slot = 0; slot < items.length; slot++)
-            Semantics(
-              button: true,
-              selected: _slot(slot) == widget.selectedIndex,
-              label: items[slot].label,
-              value: items[slot].badge,
-              onTap: () => widget.onSelected(_slot(slot)),
-              child: layer(items[slot], TabLayer.values[0]),
+            ExcludeSemantics(
+              excluding: collapsed,
+              child: Semantics(
+                button: true,
+                selected: _slot(slot) == widget.selectedIndex,
+                label: items[slot].label,
+                value: items[slot].badge,
+                onTap: () => widget.onSelected(_slot(slot)),
+                child: layer(items[slot], TabLayer.values[0]),
+              ),
             ),
           for (final TabLayer l in TabLayer.values.skip(1))
             for (final GlassTabItem item in items) layer(item, l),
+          // The icons are centered in boxes as big as their glass, so that
+          // a screen reader's frame is the circle a finger taps.
           if (search != null)
-            Semantics(
-              button: true,
-              selected: _searchSelected,
-              label: search.label,
-              onTap: () => widget.onSelected(widget.items.length),
-              // Selected, it takes the tint; opened into its field, it is
-              // the field's magnifying glass, in the label's color.
-              child: _searchSelected && !_searchOpen
-                  ? icon(search.selectedIcon ?? search.icon, tintOf(search))
-                  : icon(search.icon, search.unselectedColor ?? normal),
+            ExcludeSemantics(
+              // Opened into its field, it is the field's magnifying glass.
+              excluding: _searchOpen,
+              child: Semantics(
+                button: true,
+                selected: _searchSelected,
+                label: search.label,
+                onTap: () => widget.onSelected(widget.items.length),
+                // Selected, it takes the tint; opened into its field, it is
+                // the field's magnifying glass, in the label's color.
+                child: Center(
+                  child: _searchSelected && !_searchOpen
+                      ? icon(search.selectedIcon ?? search.icon, tintOf(search))
+                      : icon(search.icon, search.unselectedColor ?? normal),
+                ),
+              ),
             ),
-          Semantics(
-            button: true,
-            label: shown.label,
-            onTap: _searchOpen ? _exitSearch : widget.onExpand,
-            // While searching, it is the last tab, not the selected one.
-            child: _searchOpen
-                ? icon(shown.icon, normal)
-                : icon(shown.selectedIcon ?? shown.icon, tintOf(shown)),
+          ExcludeSemantics(
+            excluding: !collapsed,
+            child: Semantics(
+              button: true,
+              label: shown.label,
+              onTap: _searchOpen ? _exitSearch : widget.onExpand,
+              // While searching, it is the last tab, not the selected one.
+              child: Center(
+                child: _searchOpen
+                    ? icon(shown.icon, normal)
+                    : icon(shown.selectedIcon ?? shown.icon, tintOf(shown)),
+              ),
+            ),
           ),
           if (widget.accessory case final Widget accessory)
             DefaultTextStyle.merge(
@@ -719,11 +739,13 @@ class _GlassTabBarState extends State<GlassTabBar>
                 button: true,
                 label: 'Close',
                 onTap: _closeSearch,
-                child: icon(
-                  const BarGlyph.close(),
-                  _contentDark
-                      ? const Color(0xFFFFFFFF)
-                      : const Color(0xFF000000),
+                child: Center(
+                  child: icon(
+                    const BarGlyph.close(),
+                    _contentDark
+                        ? const Color(0xFFFFFFFF)
+                        : const Color(0xFF000000),
+                  ),
                 ),
               ),
             ),
@@ -1289,12 +1311,17 @@ class _RenderGlassTabBar extends RenderBox
     super.detach();
   }
 
-  // A new animation frame repaints the glass, not the tabs' content.
+  // A new animation frame repaints the glass, not the tabs' content. It
+  // moves the icons, the accessory and the field with their glass, so that
+  // screen readers find them where they are drawn.
   bool _repaintingFrame = false;
   void _onFrame() {
     _repaintingFrame = true;
     markNeedsPaint();
     _repaintingFrame = false;
+    if (hasSize && _placeExtras(_shapes())) {
+      markNeedsSemanticsUpdate();
+    }
   }
 
   @override
@@ -1543,13 +1570,10 @@ class _RenderGlassTabBar extends RenderBox
       i++;
     }
     // The icons, the accessory and the field sit where the glass is drawn
-    // each frame.
-    _searchIcon?.layout(
-      BoxConstraints.loose(Size.square(row)),
-      parentUsesSize: true,
-    );
+    // each frame. Each icon is laid out as big as its circle, centered in
+    // it, so that its frame for screen readers is the circle.
     _minimizedIcon?.layout(
-      BoxConstraints.loose(const Size.square(_minimizedSize)),
+      BoxConstraints.tight(const Size.square(_minimizedSize)),
       parentUsesSize: true,
     );
     final double inline =
@@ -1564,27 +1588,57 @@ class _RenderGlassTabBar extends RenderBox
       parentUsesSize: true,
     );
     final shapes = _shapes();
-    _searchField?.layout(BoxConstraints.tight(_fieldFocused.size));
-    _closeIcon?.layout(
-      BoxConstraints.loose(const Size.square(_minimizedSize)),
+    _searchIcon?.layout(
+      BoxConstraints.tight(shapes.searchCircle.size),
       parentUsesSize: true,
     );
-    // Where they sit at rest (they are painted where the glass is drawn,
-    // which these follow while it moves): for hit testing and semantics.
-    void place(RenderBox? child, Rect rect) {
-      if (child != null) {
-        (child.parentData! as _TabParentData).offset =
-            rect.center - child.size.center(Offset.zero);
+    _searchField?.layout(BoxConstraints.tight(_fieldFocused.size));
+    _closeIcon?.layout(
+      BoxConstraints.tight(const Size.square(_minimizedSize)),
+      parentUsesSize: true,
+    );
+    _placeExtras(shapes);
+  }
+
+  // Places the icons, the accessory and the field where their glass is
+  // (they are painted where the glass is drawn, which moves without a new
+  // layout): for semantics, and for where the field's text is on screen.
+  // Returns whether any moved.
+  bool _placeExtras(
+    ({
+      Rect platter,
+      Rect lens,
+      Rect search,
+      Rect accessory,
+      Rect close,
+      Rect circle,
+      Rect searchCircle,
+      Rect field,
+    })
+    shapes,
+  ) {
+    var moved = false;
+    void place(RenderBox? child, Offset at) {
+      if (child == null || !child.hasSize) {
+        return;
+      }
+      final data = child.parentData! as _TabParentData;
+      if (data.offset != at) {
+        data.offset = at;
+        moved = true;
       }
     }
 
-    place(_searchIcon, shapes.search);
-    place(_minimizedIcon, shapes.circle);
-    place(_accessory, shapes.accessory);
-    place(_closeIcon, shapes.close);
-    if (_searchField case final RenderBox field) {
-      (field.parentData! as _TabParentData).offset = _fieldOrigin(shapes);
-    }
+    Offset centered(RenderBox? child, Rect rect) =>
+        child == null || !child.hasSize
+        ? Offset.zero
+        : rect.center - child.size.center(Offset.zero);
+    place(_searchIcon, centered(_searchIcon, shapes.search));
+    place(_minimizedIcon, centered(_minimizedIcon, shapes.circle));
+    place(_accessory, centered(_accessory, shapes.accessory));
+    place(_closeIcon, centered(_closeIcon, shapes.close));
+    place(_searchField, _fieldOrigin(shapes));
+    return moved;
   }
 
   // Where the field's content sits: at the field's leading end.

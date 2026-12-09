@@ -1,5 +1,6 @@
 // ignore: deprecated_member_use
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/semantics.dart' show SemanticsFlag, SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquidum/liquidum.dart';
 import 'package:liquidum/liquidum_debug.dart';
@@ -102,6 +103,51 @@ void main() {
     expect(bar().minimized, isFalse);
   });
 
+  testWidgets('screen readers find each tab once, framed as the glass a '
+      'finger taps, and only the circle while the bar is minimized', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1320, 2868);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    await tester.pumpWidget(app(minimize: true));
+    // Each tab once: the minimized bar's circle isn't there while the bar
+    // shows its tabs.
+    expect(find.semantics.byLabel('Home'), findsOne);
+    expect(find.semantics.byLabel('Alerts'), findsOne);
+    // The search tab's frame is its circle, not its icon.
+    final double bar = tester.getSize(find.byType(GlassTabBar)).height;
+    expect(
+      find.semantics.byLabel('Search').evaluate().single.rect.size,
+      Size.square(bar),
+    );
+
+    await tester.drag(find.text('home 3'), const Offset(0, -200));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<GlassTabBar>(find.byType(GlassTabBar)).minimized,
+      isTrue,
+    );
+    // Minimized, the bar is its circle, named for the selected tab; the
+    // tabs folded into it are gone.
+    expect(find.semantics.byLabel('Alerts'), findsNothing);
+    final SemanticsNode circle = find.semantics
+        .byLabel('Home')
+        .evaluate()
+        .single;
+    expect(circle.rect.width, circle.rect.height);
+    expect(circle.rect.width, greaterThan(40));
+    tester.semantics.tap(find.semantics.byLabel('Home'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<GlassTabBar>(find.byType(GlassTabBar)).minimized,
+      isFalse,
+    );
+    expect(find.semantics.byLabel('Alerts'), findsOne);
+    semantics.dispose();
+  });
+
   testWidgets('the search tab opens into a field, as UIKit with a controller', (
     WidgetTester tester,
   ) async {
@@ -152,6 +198,50 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Home').last);
     await tester.pumpAndSettle();
     expect(find.text('home 0'), findsOneWidget);
+  });
+
+  testWidgets('the opened search field is where it is drawn, for screen '
+      'readers and its text', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1320, 2868);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      CupertinoApp(
+        home: GlassTabScaffold(
+          tabs: <GlassTab>[
+            const GlassTab(
+              icon: CupertinoIcons.house,
+              label: 'Home',
+              page: Rows('home'),
+            ),
+            GlassTab.search(
+              controller: controller,
+              placeholder: 'Places',
+              page: const Rows('search'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final Rect circle = tester.getRect(
+      find.byType(GlassTabBar),
+    ); // the bar, its search circle at the trailing end
+    await tester.tap(find.bySemanticsLabel('Search'));
+    await tester.pumpAndSettle();
+    // The field grew out of the circle to the bar's leading end: its text
+    // is there, not where the circle was when the bar was laid out.
+    final Rect field = tester.getRect(find.byType(EditableText));
+    expect(field.left, lessThan(circle.center.dx));
+    expect(field.right, lessThanOrEqualTo(circle.right));
+    final SemanticsNode node = find.semantics
+        .byFlag(SemanticsFlag.isTextField)
+        .evaluate()
+        .single;
+    expect(node.label, 'Places');
+    semantics.dispose();
   });
 
   test('the minimized bar moves with UIKit springs, the accessory later', () {

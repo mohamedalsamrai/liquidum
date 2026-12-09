@@ -327,19 +327,23 @@ class _GlassSegmentedControlState<T extends Object>
           inMutuallyExclusiveGroup: true,
           enabled: _enabled,
           onTap: _enabled ? () => _choose(i, _SegmentMetrics.slide) : null,
-          child: DefaultTextStyle.merge(
-            style: TextStyle(
-              fontSize: _SegmentMetrics.fontSize,
-              fontWeight: i == selected
-                  ? _SegmentMetrics.selectedWeight
-                  : _SegmentMetrics.weight,
-              color: label,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            child: IconTheme.merge(
-              data: IconThemeData(color: label, size: 17),
-              child: e.value,
+          // As wide and tall as its segment, so that a screen reader's
+          // frame is the segment a finger taps, not just its label.
+          child: Center(
+            child: DefaultTextStyle.merge(
+              style: TextStyle(
+                fontSize: _SegmentMetrics.fontSize,
+                fontWeight: i == selected
+                    ? _SegmentMetrics.selectedWeight
+                    : _SegmentMetrics.weight,
+                color: label,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              child: IconTheme.merge(
+                data: IconThemeData(color: label, size: 17),
+                child: e.value,
+              ),
             ),
           ),
         ),

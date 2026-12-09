@@ -149,4 +149,56 @@ void main() {
     expect(tester.getSize(find.byType(Glass)).height, closeTo(34.33, 0.01));
     semantics.dispose();
   });
+
+  testWidgets(
+    'a glass button with only an icon is named by its semanticLabel',
+    (WidgetTester tester) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      var taps = 0;
+      await tester.pumpWidget(
+        app(
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              GlassButton(
+                icon: CupertinoIcons.heart,
+                semanticLabel: 'Save',
+                onPressed: () => taps++,
+              ),
+              GlassButton(
+                icon: CupertinoIcons.ellipsis,
+                semanticLabel: 'More',
+                menu: <GlassMenuItem>[
+                  GlassMenuItem(label: 'Share', onPressed: () {}),
+                ],
+              ),
+              GlassButton(
+                label: 'Buy',
+                semanticLabel: 'Buy tickets',
+                onPressed: () {},
+              ),
+            ],
+          ),
+        ),
+      );
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Save')),
+        matchesSemantics(
+          label: 'Save',
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: true,
+          hasTapAction: true,
+        ),
+      );
+      expect(find.bySemanticsLabel('More'), findsOneWidget);
+      // It reads the semanticLabel in place of the label.
+      expect(find.bySemanticsLabel('Buy tickets'), findsOneWidget);
+      expect(find.bySemanticsLabel('Buy'), findsNothing);
+
+      tester.semantics.tap(find.semantics.byLabel('Save'));
+      expect(taps, 1);
+      semantics.dispose();
+    },
+  );
 }

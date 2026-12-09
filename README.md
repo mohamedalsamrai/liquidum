@@ -157,7 +157,7 @@ them. Glass that appears grows out of its neighbors.
 GlassGroup(
   spacing: 20,
   child: Row(children: [
-    GlassButton(icon: CupertinoIcons.ellipsis, onPressed: toggle),
+    GlassButton(icon: CupertinoIcons.ellipsis, semanticLabel: 'More', onPressed: toggle),
     SizedBox(width: 6),
     Glass(visible: expanded, child: SizedBox.square(dimension: 34, child: Icon(CupertinoIcons.share))),
   ]),
@@ -174,7 +174,7 @@ glass under it.
 
 ```dart
 GlassButton(label: 'Done', onPressed: save)
-GlassButton(icon: CupertinoIcons.add, onPressed: add)
+GlassButton(icon: CupertinoIcons.add, semanticLabel: 'Add', onPressed: add)  // named for screen readers
 GlassButton(label: 'Buy', prominent: true, onPressed: buy)            // filled with tint
 GlassButton(label: 'Share', style: GlassStyle.clear, onPressed: share)
 GlassButton(label: 'Book', size: GlassButtonSize.large, onPressed: book)

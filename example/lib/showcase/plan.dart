@@ -112,6 +112,7 @@ class _PlanPageState extends State<PlanPage> {
                   Builder(
                     builder: (BuildContext source) => GlassButton(
                       icon: CupertinoIcons.share,
+                      semanticLabel: 'Share',
                       onPressed: () => showGlassActionSheet(
                         context: context,
                         source: source,

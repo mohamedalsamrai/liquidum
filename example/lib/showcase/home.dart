@@ -185,12 +185,14 @@ class _HomePageState extends State<HomePage> {
                                   children: <Widget>[
                                     GlassButton(
                                       icon: CupertinoIcons.minus,
+                                      semanticLabel: 'Cooler',
                                       onPressed: () =>
                                           setState(() => _temperature--),
                                     ),
                                     const SizedBox(width: 8),
                                     GlassButton(
                                       icon: CupertinoIcons.add,
+                                      semanticLabel: 'Warmer',
                                       onPressed: () =>
                                           setState(() => _temperature++),
                                     ),
@@ -237,6 +239,7 @@ class _HomePageState extends State<HomePage> {
                                 children: <Widget>[
                                   GlassButton(
                                     icon: CupertinoIcons.backward_fill,
+                                    semanticLabel: 'Previous',
                                     style: GlassStyle.clear,
                                     size: GlassButtonSize.small,
                                     onPressed: () {},
@@ -245,12 +248,14 @@ class _HomePageState extends State<HomePage> {
                                     icon: _playing
                                         ? CupertinoIcons.pause_fill
                                         : CupertinoIcons.play_fill,
+                                    semanticLabel: _playing ? 'Pause' : 'Play',
                                     prominent: true,
                                     onPressed: () =>
                                         setState(() => _playing = !_playing),
                                   ),
                                   GlassButton(
                                     icon: CupertinoIcons.forward_fill,
+                                    semanticLabel: 'Next',
                                     style: GlassStyle.clear,
                                     size: GlassButtonSize.small,
                                     onPressed: () {},
