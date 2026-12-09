@@ -4,7 +4,12 @@ import 'package:flutter/foundation.dart';
 
 /// One of this package's shaders, loaded once and shared.
 class ShaderProgram {
-  ShaderProgram(this.name);
+  /// The shader [name], one for each name.
+  factory ShaderProgram(String name) => _byName[name] ??= ShaderProgram._(name);
+
+  ShaderProgram._(this.name);
+
+  static final Map<String, ShaderProgram> _byName = <String, ShaderProgram>{};
 
   /// File name under `shaders/`, like `field.frag`.
   final String name;
@@ -24,13 +29,39 @@ class ShaderProgram {
   @visibleForTesting
   static ui.ImageFilter Function(ui.FragmentShader shader)? debugFilter;
 
+  // The shaders glass draws with.
+  static const List<String> _glassShaders = <String>[
+    'glass.frag',
+    'backdrop.frag',
+    'vibrant.frag',
+    'lens.frag',
+    'scroll_edge.frag',
+    'popover_shadow.frag',
+  ];
+  static bool _loadingGlassShaders = false;
+
   ui.FragmentProgram? _program;
   Future<void>? _loading;
 
   /// The program, once [load] has finished.
   ui.FragmentProgram? get program => _program;
 
-  Future<void> load() => _loading ??= _load();
+  /// Loads the shader. The first time, every glass shader loads with it.
+  ///
+  /// Impeller compiles a shader as it loads it, and the frame waits. Loaded
+  /// together, the glass shaders compile with the app's first glass, rather
+  /// than in the frame where a gesture or a page first shows each one: the
+  /// scroll edge as a list first scrolls under a bar, the first popover's
+  /// shadow.
+  Future<void> load() {
+    if (!_loadingGlassShaders) {
+      _loadingGlassShaders = true;
+      for (final String name in _glassShaders) {
+        ShaderProgram(name).load();
+      }
+    }
+    return _loading ??= _load();
+  }
 
   Future<void> _load() async {
     // The first key is how apps see the asset; the second is how this
