@@ -88,11 +88,24 @@ class _StudioPageState extends State<StudioPage> {
                                 visible: _more,
                                 child: SizedBox.square(
                                   dimension: 34.33,
+                                  // Black on light glass, white on dark, as
+                                  // the buttons' labels.
                                   child: _more
-                                      ? Icon(
-                                          icon,
-                                          size: 18,
-                                          color: const Color(0xFFFFFFFF),
+                                      ? GlassBrightness(
+                                          builder:
+                                              (
+                                                BuildContext context,
+                                                double dark,
+                                                Widget? _,
+                                              ) => Icon(
+                                                icon,
+                                                size: 18,
+                                                color: Color.lerp(
+                                                  const Color(0xFF000000),
+                                                  const Color(0xFFFFFFFF),
+                                                  dark,
+                                                ),
+                                              ),
                                         )
                                       : null,
                                 ),
@@ -131,10 +144,12 @@ class _StudioPageState extends State<StudioPage> {
                         style: GlassStyle.clear,
                         onPressed: tap,
                       ),
+                      // A deep orange: UIKit's white label on it reads at
+                      // 5.2:1 (2.3:1 on the system orange).
                       GlassButton(
                         label: 'Tinted',
                         prominent: true,
-                        tint: const Color(0xFFFF8D28),
+                        tint: const Color(0xFFC2410C),
                         onPressed: tap,
                       ),
                     ],

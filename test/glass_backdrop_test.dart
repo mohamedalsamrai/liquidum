@@ -2,6 +2,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquidum/liquidum.dart';
+import 'package:liquidum/src/frame_sampler.dart';
 import 'package:liquidum/src/glass_backdrop.dart';
 
 void main() {
@@ -314,6 +315,112 @@ void main() {
       glassBackdropUnder(const Rect.fromLTWH(100, 100, 20, 20)),
       same(tester.state(find.byKey(upper))),
     );
+  });
+  testWidgets('on glass, GlassBrightness follows the glass, also a '
+      'brightness set on it', (WidgetTester tester) async {
+    final values = <double>[];
+    Widget on(Brightness? brightness) => CupertinoApp(
+      home: Center(
+        child: Glass(
+          brightness: brightness,
+          child: GlassBrightness(
+            builder: (BuildContext context, double dark, Widget? _) {
+              values.add(dark);
+              return const SizedBox(width: 60, height: 30);
+            },
+          ),
+        ),
+      ),
+    );
+    // Dark glass in a light app: its content is drawn for dark glass.
+    await tester.pumpWidget(on(Brightness.dark));
+    await tester.pumpAndSettle();
+    expect(values.last, 1);
+    await tester.pumpWidget(on(null));
+    await tester.pumpAndSettle();
+    expect(values.last, 0);
+  });
+
+  testWidgets('on glass, GlassBrightness reads no backdrop of its own', (
+    WidgetTester tester,
+  ) async {
+    final fired = <FrameSampler>{};
+    FrameSampler.debugOnSample = fired.add;
+    addTearDown(() => FrameSampler.debugOnSample = null);
+    // The samplers that read while a glass with [child] is drawn.
+    Future<int> samplers(Widget child) async {
+      fired.clear();
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: Center(child: Glass(child: child)),
+        ),
+      );
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      return fired.length;
+    }
+
+    final int glass = await samplers(const SizedBox(width: 60, height: 30));
+    final int withContent = await samplers(
+      GlassBrightness(
+        builder: (BuildContext context, double dark, Widget? _) =>
+            const SizedBox(width: 60, height: 30),
+      ),
+    );
+    expect(withContent, glass);
+  });
+
+  testWidgets('glass grown past 64pt gives its content its new look', (
+    WidgetTester tester,
+  ) async {
+    final height = ValueNotifier<double>(40);
+    addTearDown(height.dispose);
+    final values = <double>[];
+    await tester.pumpWidget(
+      CupertinoApp(
+        home: Stack(
+          children: <Widget>[
+            const Positioned.fill(
+              child: GlassBackdrop(child: ColoredBox(color: Color(0xFF000000))),
+            ),
+            Center(
+              child: Glass(
+                child: ValueListenableBuilder<double>(
+                  valueListenable: height,
+                  builder: (BuildContext context, double h, Widget? _) =>
+                      SizedBox(
+                        width: 120,
+                        height: h,
+                        child: GlassBrightness(
+                          builder:
+                              (BuildContext context, double dark, Widget? _) {
+                                values.add(dark);
+                                return const SizedBox.expand();
+                              },
+                        ),
+                      ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    // Small over black, the glass reads the backdrop and turns dark.
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 60)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+    expect(values.last, 1);
+    // Taller than 64pt, it keeps the system's look: light. Only its content
+    // changes; the glass is not built again.
+    height.value = 100;
+    await tester.pumpAndSettle();
+    expect(values.last, 0);
   });
 }
 

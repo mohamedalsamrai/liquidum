@@ -317,6 +317,15 @@ class _GlassState extends State<Glass> with TickerProviderStateMixin {
     }
   }
 
+  // The glass's size changed its look (taller than 64pt, it keeps the
+  // system's): the content on it hears of it.
+  void _lookChanged() {
+    if (mounted) {
+      _dark.value = _appearance.isDark;
+      _wake();
+    }
+  }
+
   // A finger from elsewhere, in global coordinates.
   void _fedDown(Offset global) {
     final _GlassPress? press = _press;
@@ -434,6 +443,7 @@ class _GlassState extends State<Glass> with TickerProviderStateMixin {
       visible: widget.visible,
       presence: presence ?? _presence,
       appearance: _appearance,
+      onLook: _lookChanged,
       hub: _hub,
       repaint: _repaint,
       press: _press,
@@ -713,6 +723,7 @@ class _GlassSurface extends SingleChildRenderObjectWidget {
     required this.visible,
     required this.presence,
     required this.appearance,
+    this.onLook,
     required this.hub,
     required this.repaint,
     required this.press,
@@ -723,6 +734,9 @@ class _GlassSurface extends SingleChildRenderObjectWidget {
   });
 
   final bool hidden;
+
+  /// Called after a frame in which the glass's size changed its look.
+  final VoidCallback? onLook;
   final GlassStyle style;
   final double? radius;
   final double? bottomRadius;
@@ -754,6 +768,7 @@ class _GlassSurface extends SingleChildRenderObjectWidget {
     presence: presence,
     presenceCurved: presenceCurved,
     appearance: appearance,
+    onLook: onLook,
     hub: hub,
     repaint: repaint,
     press: press,
@@ -779,7 +794,8 @@ class _GlassSurface extends SingleChildRenderObjectWidget {
       ..press = press
       ..material = material
       ..devicePixelRatio = devicePixelRatio
-      ..hidden = hidden;
+      ..hidden = hidden
+      ..onLook = onLook;
   }
 }
 

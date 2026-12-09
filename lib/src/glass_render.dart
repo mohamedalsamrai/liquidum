@@ -960,6 +960,7 @@ class _RenderGlass extends RenderProxyBox {
     required this._visible,
     required this._presence,
     required this.appearance,
+    this.onLook,
     required this._hub,
     required this._repaint,
     required this._press,
@@ -971,6 +972,9 @@ class _RenderGlass extends RenderProxyBox {
   });
 
   final GlassAppearance appearance;
+
+  /// Called after a frame in which the glass's size changed its look.
+  VoidCallback? onLook;
   final _GlassPasses _passes = _GlassPasses();
 
   /// The vibrant labels on the glass, drawn by its pass.
@@ -1201,7 +1205,16 @@ class _RenderGlass extends RenderProxyBox {
   void performLayout() {
     super.performLayout();
     if (_hub == null) {
+      final bool wasDark = appearance.isDark;
       appearance.height = size.shortestSide;
+      // Grown past 64pt (or back), it keeps the system's look (or reads the
+      // backdrop again): its content hears of it after this frame.
+      final VoidCallback? look = onLook;
+      if (appearance.isDark != wasDark && look != null) {
+        SchedulerBinding.instance
+          ..addPostFrameCallback((_) => look())
+          ..ensureVisualUpdate();
+      }
     } else {
       _hub!.changed();
     }

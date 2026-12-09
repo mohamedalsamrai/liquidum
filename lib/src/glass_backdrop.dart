@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import 'frame_sampler.dart';
+import 'glass.dart' show glassIsDarkOf;
 
 /// Marks the content that glass floats over, so glass can tell how bright it
 /// is (see [GlassBrightness]).
@@ -377,6 +378,8 @@ class _RenderBackdropBoundary extends RenderProxyBox {
 ///
 /// [builder] gets 0 for light glass and 1 for dark, animating in between.
 /// Without a [GlassBackdrop] under it, it follows the system appearance.
+/// On a [Glass], it follows that glass's own look, as UIKit's content on
+/// glass does, including a [Glass.brightness] set on it.
 class GlassBrightness extends StatefulWidget {
   /// Builds with how dark the glass at this place is.
   const GlassBrightness({super.key, required this.builder, this.child});
@@ -408,25 +411,34 @@ class _GlassBrightnessState extends State<GlassBrightness>
     vsync: this,
     duration: const Duration(milliseconds: 300),
   );
-  // Reads the backdrop every 250ms while frames are being drawn.
-  late final FrameSampler _sampler;
+  // Reads the backdrop every 250ms while frames are being drawn; only off
+  // glass (on glass, the glass's look decides).
+  FrameSampler? _sampler;
   bool _shown = false;
   bool _sampling = false;
   Brightness _system = Brightness.light;
   Brightness? _override;
 
-  Brightness get _target => _override ?? _system;
+  // On glass: whether that glass is dark, which then decides.
+  bool? _onDarkGlass;
 
-  @override
-  void initState() {
-    super.initState();
-    _sampler = FrameSampler(interval: _interval, sample: _sample);
-  }
+  Brightness get _target => switch (_onDarkGlass) {
+    true => Brightness.dark,
+    false => Brightness.light,
+    null => _override ?? _system,
+  };
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _system = MediaQuery.platformBrightnessOf(context);
+    _onDarkGlass = glassIsDarkOf(context);
+    if (_onDarkGlass == null) {
+      _sampler ??= FrameSampler(interval: _interval, sample: _sample);
+    } else {
+      _sampler?.dispose();
+      _sampler = null;
+    }
     _override = null;
     _show(animate: _shown);
     _shown = true;
@@ -443,7 +455,11 @@ class _GlassBrightnessState extends State<GlassBrightness>
 
   Future<void> _sample() async {
     final RenderObject? box = context.findRenderObject();
-    if (_sampling || box is! RenderBox || !box.attached || !box.hasSize) {
+    if (_onDarkGlass != null ||
+        _sampling ||
+        box is! RenderBox ||
+        !box.attached ||
+        !box.hasSize) {
       return;
     }
     final Rect rect = MatrixUtils.transformRect(
@@ -484,7 +500,7 @@ class _GlassBrightnessState extends State<GlassBrightness>
 
   @override
   void dispose() {
-    _sampler.dispose();
+    _sampler?.dispose();
     _dark.dispose();
     super.dispose();
   }
