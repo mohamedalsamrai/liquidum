@@ -83,31 +83,41 @@ class _PlanPageState extends State<PlanPage> {
           return ListView(
             padding: EdgeInsets.fromLTRB(16, pad.top + 4, 16, pad.bottom + 24),
             children: <Widget>[
-              _TripCard(name: _name),
+              _TripCard(name: _name, depart: _depart, back: _return),
               const SizedBox(height: 14),
               Row(
                 children: <Widget>[
-                  // A popover points at the button it came from.
-                  Builder(
-                    builder: (BuildContext source) => GlassButton(
-                      label: 'Weather',
-                      icon: CupertinoIcons.cloud_sun_fill,
-                      onPressed: () => showGlassPopover<void>(
-                        context: source,
-                        builder: (BuildContext context) => const _Forecast(),
-                      ),
+                  // They wrap onto two lines at large text sizes.
+                  Expanded(
+                    child: Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: <Widget>[
+                        // A popover points at the button it came from.
+                        Builder(
+                          builder: (BuildContext source) => GlassButton(
+                            label: 'Weather',
+                            icon: CupertinoIcons.cloud_sun_fill,
+                            onPressed: () => showGlassPopover<void>(
+                              context: source,
+                              builder: (BuildContext context) =>
+                                  const _Forecast(),
+                            ),
+                          ),
+                        ),
+                        GlassButton(
+                          label: 'Packing',
+                          icon: CupertinoIcons.bag_fill,
+                          onPressed: () => showGlassSheet<void>(
+                            context: context,
+                            builder: (BuildContext context) =>
+                                const _PackingList(),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(width: 10),
-                  GlassButton(
-                    label: 'Packing',
-                    icon: CupertinoIcons.bag_fill,
-                    onPressed: () => showGlassSheet<void>(
-                      context: context,
-                      builder: (BuildContext context) => const _PackingList(),
-                    ),
-                  ),
-                  const Spacer(),
                   // From a source, an action sheet is a popover too.
                   Builder(
                     builder: (BuildContext source) => GlassButton(
@@ -117,7 +127,7 @@ class _PlanPageState extends State<PlanPage> {
                         context: context,
                         source: source,
                         title: 'Share Trip',
-                        message: '${trip.name} · Feb 12 – 19',
+                        message: '${trip.name} · ${_span(_depart, _return)}',
                         actions: const <GlassAlertAction>[
                           GlassAlertAction(label: 'Copy Link'),
                           GlassAlertAction(label: 'Invite Friends'),
@@ -137,7 +147,21 @@ class _PlanPageState extends State<PlanPage> {
                     label: 'Depart',
                     child: GlassDatePicker(
                       value: _depart,
-                      onChanged: (DateTime d) => setState(() => _depart = d),
+                      onChanged: (DateTime d) => setState(() {
+                        // Past the return, the return moves with it, the
+                        // trip as long as it was; the flight is that day.
+                        if (!d.isBefore(_return)) {
+                          _return = d.add(_return.difference(_depart));
+                        }
+                        _depart = d;
+                        _flight = DateTime(
+                          d.year,
+                          d.month,
+                          d.day,
+                          _flight.hour,
+                          _flight.minute,
+                        );
+                      }),
                     ),
                   ),
                   _Row(
@@ -195,9 +219,25 @@ class _PlanPageState extends State<PlanPage> {
 }
 
 class _TripCard extends StatelessWidget {
-  const _TripCard({required this.name});
+  const _TripCard({
+    required this.name,
+    required this.depart,
+    required this.back,
+  });
 
   final String name;
+  final DateTime depart;
+  final DateTime back;
+
+  // Days from today to [depart], counted in whole calendar days.
+  int get _daysLeft {
+    final DateTime now = DateTime.now();
+    return DateTime.utc(
+      depart.year,
+      depart.month,
+      depart.day,
+    ).difference(DateTime.utc(now.year, now.month, now.day)).inDays;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -223,7 +263,7 @@ class _TripCard extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '${trip.name}, ${trip.country} · Feb 12 – 19',
+                  '${trip.name}, ${trip.country} · ${_span(depart, back)}',
                   style: const TextStyle(
                     fontSize: 15,
                     color: Color(0xCCFFFFFF),
@@ -236,9 +276,17 @@ class _TripCard extends StatelessWidget {
             top: 14,
             right: 14,
             child: Glass(
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                child: GlassLabel('In 88 days', icon: CupertinoIcons.airplane),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
+                child: GlassLabel(switch (_daysLeft) {
+                  < 0 => 'Departed',
+                  0 => 'Today',
+                  1 => 'Tomorrow',
+                  final int days => 'In $days days',
+                }, icon: CupertinoIcons.airplane),
               ),
             ),
           ),
@@ -290,20 +338,27 @@ class _Row extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Side by side, or the value under its label when they don't fit (at
+    // large text sizes).
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
-      child: Row(
-        children: <Widget>[
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 17,
-              color: CupertinoColors.label.resolveFrom(context),
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          runSpacing: 6,
+          children: <Widget>[
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 17,
+                color: CupertinoColors.label.resolveFrom(context),
+              ),
             ),
-          ),
-          const Spacer(),
-          child,
-        ],
+            child,
+          ],
+        ),
       ),
     );
   }
@@ -476,4 +531,22 @@ class _PackingListState extends State<_PackingList> {
       ),
     );
   }
+}
+
+const List<String> _months = <String>[
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+/// A trip's dates: "Feb 12 – 19", "Feb 26 – Mar 5", or with the years when
+/// it ends in another year.
+String _span(DateTime from, DateTime to) {
+  String day(DateTime d) => '${_months[d.month - 1]} ${d.day}';
+  if (from.year != to.year) {
+    return '${day(from)}, ${from.year} – ${day(to)}, ${to.year}';
+  }
+  if (from.month != to.month) {
+    return '${day(from)} – ${day(to)}';
+  }
+  return '${day(from)} – ${to.day}';
 }
