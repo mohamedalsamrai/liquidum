@@ -71,7 +71,11 @@ class _RenderScrollEdge extends RenderBox {
 
   ScrollEdgeEffect _config;
   double _dpr = 1;
+  // The pass down, with the black and the wash, and the pass across before
+  // it: each its own, as a shader filter reads its shader's uniforms as
+  // they are when it is drawn.
   ui.FragmentShader? _shader;
+  ui.FragmentShader? _across;
   final LayerHandle<ScreenAnchorLayer> _anchor =
       LayerHandle<ScreenAnchorLayer>();
   final LayerHandle<ClipRectLayer> _clip = LayerHandle<ClipRectLayer>();
@@ -124,16 +128,19 @@ class _RenderScrollEdge extends RenderBox {
       return;
     }
     final ui.FragmentShader shader = _shader ??= program.fragmentShader();
-    shader
-      ..setFloat(3, c.barAbove ? 1 : -1)
-      ..setFloat(6, c.blur)
-      ..setFloat(7, c.black)
-      ..setFloat(8, c.wash)
-      ..setFloat(9, 0)
-      ..setFloat(10, c.washColor.r)
-      ..setFloat(11, c.washColor.g)
-      ..setFloat(12, c.washColor.b)
-      ..setFloat(13, 1);
+    final ui.FragmentShader across = _across ??= program.fragmentShader();
+    for (final ui.FragmentShader s in <ui.FragmentShader>[shader, across]) {
+      s
+        ..setFloat(3, c.barAbove ? 1 : -1)
+        ..setFloat(6, c.blur)
+        ..setFloat(7, c.black)
+        ..setFloat(8, c.wash)
+        ..setFloat(9, identical(s, across) ? 1 : 0)
+        ..setFloat(10, c.washColor.r)
+        ..setFloat(11, c.washColor.g)
+        ..setFloat(12, c.washColor.b)
+        ..setFloat(13, 1);
+    }
     final BackdropFilterLayer filter = _filter.layer ??= BackdropFilterLayer();
     // The edge line in capture pixels (the screen's), where it is as each
     // frame is composited (see ScreenAnchorLayer).
@@ -144,11 +151,17 @@ class _RenderScrollEdge extends RenderBox {
         toScreen,
         const Rect.fromLTWH(0, 0, 0, 1),
       ).height;
-      shader
-        ..setFloat(2, line.dy)
-        ..setFloat(4, ScrollEdgeEffect.sigma * k)
-        ..setFloat(5, ScrollEdgeEffect.blurSigma * k);
-      filter.filter = ShaderProgram.filter(shader);
+      for (final ui.FragmentShader s in <ui.FragmentShader>[shader, across]) {
+        s
+          ..setFloat(2, line.dy)
+          ..setFloat(4, ScrollEdgeEffect.sigma * k)
+          ..setFloat(5, ScrollEdgeEffect.blurSigma * k);
+      }
+      // The blur across, then down.
+      filter.filter = ui.ImageFilter.compose(
+        outer: ShaderProgram.filter(shader),
+        inner: ShaderProgram.filter(across),
+      );
     }
 
     final Matrix4 toScreen = Matrix4.diagonal3Values(_dpr, _dpr, 1)
@@ -208,6 +221,7 @@ class _RenderScrollEdge extends RenderBox {
     _clip.layer = null;
     _filter.layer = null;
     _shader?.dispose();
+    _across?.dispose();
     super.dispose();
   }
 }

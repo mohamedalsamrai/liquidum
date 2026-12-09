@@ -119,6 +119,12 @@
   page's bar the page's, and cards in the page a `GlassBackdrop` around
   the photo they are over. Glass in a backdrop takes that backdrop, or one
   within it, never one outside it.
+* Fix: the scroll edge effect's blur under a bar is smooth
+  ([#26](https://github.com/mohamedalsamrai/liquidum/issues/26)). It took
+  its samples on a 5 by 5 grid a sigma apart, so sharp content under the
+  bar, as text, showed again and again on that grid, like a screen door.
+  It now blurs in two passes, across and then down, each taking a sample
+  every quarter sigma: the same blur, without the grid.
 
 ## 1.0.3
 

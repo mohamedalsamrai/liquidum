@@ -18,7 +18,7 @@
 
 uniform vec2 uSize;     // capture size in pixels (set by the engine)
 uniform vec4 uEdge;     // edge line y (capture px), direction (+1: the bar is above), mask sigma (px), blur sigma (px)
-uniform vec4 uAmount;   // blur weight, black, wash, unused
+uniform vec4 uAmount;   // blur weight, black, wash, pass (1: the blur across; 0: the blur down, then the black and the wash)
 uniform vec4 uWash;     // the wash's color (rgb)
 
 uniform sampler2D uCapture;
@@ -35,26 +35,32 @@ vec3 at(vec2 p) {
   return texture(uCapture, uv).rgb;
 }
 
+// The Gaussian, in two passes: across, then down (where the black and the
+// wash follow). Each samples every quarter sigma out to two sigmas, close
+// enough that sharp content (text) blurs smoothly rather than repeating on
+// a grid of samples, as it did sampled a sigma apart.
 void main() {
   vec2 p = FlutterFragCoord().xy;
   float m = phi(uEdge.y * (uEdge.x - p.y) / uEdge.z);
   vec3 c = at(p);
   float w = uAmount.x * clamp(1.25 * m - 0.25, 0.0, 1.0);
   float sigma = uEdge.w * w;
+  bool across = uAmount.w > 0.5;
   if (sigma > 0.25) {
-    // A Gaussian sampled on a 5 x 5 grid, a sigma apart.
+    vec2 step = (across ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * sigma;
     vec3 sum = vec3(0.0);
     float total = 0.0;
-    for (int i = -2; i <= 2; i++) {
-      for (int j = -2; j <= 2; j++) {
-        float k = exp(-0.5 * float(i * i + j * j));
-        sum += k * at(p + vec2(float(i), float(j)) * sigma);
-        total += k;
-      }
+    for (int i = -8; i <= 8; i++) {
+      float t = float(i) * 0.25;
+      float k = exp(-0.5 * t * t);
+      sum += k * at(p + step * t);
+      total += k;
     }
     c = sum / total;
   }
-  c *= 1.0 - uAmount.y * m;
-  c = mix(c, uWash.rgb, uAmount.z * m);
+  if (!across) {
+    c *= 1.0 - uAmount.y * m;
+    c = mix(c, uWash.rgb, uAmount.z * m);
+  }
   fragColor = vec4(c, 1.0);
 }
