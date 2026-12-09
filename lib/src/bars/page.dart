@@ -65,7 +65,7 @@ part 'transition.dart';
 /// ends above the toolbar, and scrolls under both. The page reads the
 /// scroll position from the first vertical scroll view in [child]. A tap on
 /// the status bar scrolls that scroll view to its top, as UIKit's, when the
-/// page is the one on screen.
+/// page is in front: the one on screen, or one in a sheet over it.
 ///
 /// A search field takes the toolbar's place when any of [searchController],
 /// [onSearchChanged] or [onSearchSubmitted] is set (a page has a toolbar or
@@ -525,18 +525,16 @@ class _GlassPageState extends State<GlassPage>
   // status bar scrolls to its top.
   ScrollableState? _scrollable;
 
-  // Where the status bar is over this page: hit at the screen's origin only
-  // while this page is the one on screen.
-  final GlobalKey _statusBarKey = GlobalKey();
-
-  // The status bar was tapped: the page on screen scrolls to its top, as
-  // UIKit's scroll views do. Every page hears of it; only the one whose
-  // status bar area is hit at the screen's origin takes it, as
-  // CupertinoPageScaffold does.
+  // The status bar was tapped: the page in front scrolls to its top, as
+  // UIKit's scroll views do. Every page hears of it; only one that is hit
+  // where its navigation bar is takes it: not one under another page, under
+  // a sheet's barrier or in a hidden tab. A page in a sheet takes it, as
+  // UIKit's sheets do (iOS 26.5: a sheet's table scrolls up, the one under
+  // the sheet stays).
   @override
   void handleStatusBarTap() {
     final ScrollableState? scrollable = _scrollable;
-    if (scrollable == null || !scrollable.mounted || !_statusBarOnTop()) {
+    if (scrollable == null || !scrollable.mounted || !_inFront()) {
       return;
     }
     final ScrollPosition position = scrollable.position;
@@ -555,19 +553,23 @@ class _GlassPageState extends State<GlassPage>
     );
   }
 
-  bool _statusBarOnTop() {
-    final BuildContext? context = _statusBarKey.currentContext;
-    final RenderObject? box = context?.findRenderObject();
-    if (context == null || box == null || !box.attached) {
+  bool _inFront() {
+    final RenderObject? page = _pageKey.currentContext?.findRenderObject();
+    final RenderObject? bar = _barKey.currentContext?.findRenderObject();
+    if (page is! RenderBox ||
+        bar is! RenderBox ||
+        !page.attached ||
+        !bar.attached ||
+        !bar.hasSize) {
       return false;
     }
     final result = HitTestResult();
     WidgetsBinding.instance.hitTestInView(
       result,
-      Offset.zero,
+      bar.localToGlobal(bar.size.center(Offset.zero)),
       View.of(context).viewId,
     );
-    return result.path.any((HitTestEntry entry) => entry.target == box);
+    return result.path.any((HitTestEntry entry) => entry.target == page);
   }
 
   // Whether both pages' bars have been laid out (the page coming has, once
@@ -1064,18 +1066,6 @@ class _GlassPageState extends State<GlassPage>
               top: 0,
               height: line,
               child: const _TouchBlocker(),
-            ),
-            // The status bar, for its taps (see handleStatusBarTap).
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              height: top,
-              child: MetaData(
-                key: _statusBarKey,
-                behavior: HitTestBehavior.translucent,
-                child: const SizedBox.expand(),
-              ),
             ),
             Positioned(
               left: 0,

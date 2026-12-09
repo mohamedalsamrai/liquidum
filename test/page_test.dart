@@ -314,6 +314,36 @@ void main() {
       expect(under.offset, 600);
     });
 
+    for (final (String name, GlassSheetDetent detent)
+        in <(String, GlassSheetDetent)>[
+          ('medium', GlassSheetDetent.medium),
+          ('large', GlassSheetDetent.large),
+        ]) {
+      testWidgets('scrolls a page in a $name sheet, not the page under it, as '
+          "UIKit's", (WidgetTester tester) async {
+        final under = ScrollController();
+        final inSheet = ScrollController();
+        addTearDown(under.dispose);
+        addTearDown(inSheet.dispose);
+        await pump(tester, list(under, 'Under'));
+        under.jumpTo(600);
+        await tester.pump();
+        showGlassSheet<void>(
+          context: tester.element(find.text('Under 14')),
+          detents: <GlassSheetDetent>[detent],
+          builder: (BuildContext context) => list(inSheet, 'Sheet'),
+        );
+        await tester.pumpAndSettle();
+        inSheet.jumpTo(400);
+        await tester.pump();
+
+        await tapStatusBar(tester);
+        await tester.pumpAndSettle();
+        expect(inSheet.offset, 0);
+        expect(under.offset, 600);
+      });
+    }
+
     testWidgets('scrolls only the tab that is shown', (
       WidgetTester tester,
     ) async {
