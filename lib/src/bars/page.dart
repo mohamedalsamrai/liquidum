@@ -443,6 +443,12 @@ class _GlassPageState extends State<GlassPage>
     if (navigator == null || i < 0) {
       return null;
     }
+    // Pushed, that is: not presented (a full-screen dialog, a sheet, a
+    // popup), which leaves the page under with its bar, as in UIKit.
+    final ModalRoute<Object?>? route = _route;
+    if (route is! PageRoute<Object?> || route.fullscreenDialog) {
+      return null;
+    }
     for (final _GlassPageState page in _all) {
       if (identical(page, this) || !page.mounted || !page._active) {
         continue;
