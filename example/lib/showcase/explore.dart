@@ -21,13 +21,31 @@ class _ExplorePageState extends State<ExplorePage> {
     'Cities',
   ];
 
+  static const List<String> _seasons = <String>[
+    'Spring',
+    'Summer',
+    'Autumn',
+    'Winter',
+  ];
+
   String _kind = 'All';
   String _sort = 'Popular';
-  final Set<String> _saved = <String>{'Lofoten'};
+  String? _season;
+  bool _savedOnly = false;
 
-  void _toggle(Place p) => setState(
-    () => _saved.contains(p.name) ? _saved.remove(p.name) : _saved.add(p.name),
-  );
+  @override
+  void initState() {
+    super.initState();
+    savedPlaces.addListener(_savedChanged);
+  }
+
+  @override
+  void dispose() {
+    savedPlaces.removeListener(_savedChanged);
+    super.dispose();
+  }
+
+  void _savedChanged() => setState(() {});
 
   void _open(BuildContext context, Place p) {
     // Over the tab bar, as UIKit's hidesBottomBarWhenPushed.
@@ -40,11 +58,21 @@ class _ExplorePageState extends State<ExplorePage> {
 
   @override
   Widget build(BuildContext context) {
+    final Set<String> saved = savedPlaces.value;
     final List<Place> shown = <Place>[
       for (final Place p in places)
-        if (_kind == 'All' || p.kind == _kind) p,
+        if ((_kind == 'All' || p.kind == _kind) &&
+            (_season == null || p.seasons.contains(_season)) &&
+            (!_savedOnly || saved.contains(p.name)))
+          p,
     ];
-    final Place featured = shown.first;
+    switch (_sort) {
+      case 'Nearest':
+        shown.sort((Place a, Place b) => a.km.compareTo(b.km));
+      case 'Price':
+        shown.sort((Place a, Place b) => a.price.compareTo(b.price));
+    }
+    final Place? featured = shown.isEmpty ? null : shown.first;
     final List<Place> rest = shown.skip(1).toList();
     return GlassPage(
       title: 'Explore',
@@ -69,19 +97,21 @@ class _ExplorePageState extends State<ExplorePage> {
               label: 'Season',
               icon: CupertinoIcons.sun_max,
               items: <GlassMenuItem>[
-                for (final String s in const <String>[
-                  'Spring',
-                  'Summer',
-                  'Autumn',
-                  'Winter',
-                ])
-                  GlassMenuItem(label: s, onPressed: () {}),
+                // Choosing the checked season again shows every season.
+                for (final String s in _seasons)
+                  GlassMenuItem(
+                    label: s,
+                    checked: _season == s,
+                    onPressed: () =>
+                        setState(() => _season = _season == s ? null : s),
+                  ),
               ],
             ),
             GlassMenuItem(
               label: 'Saved Only',
               icon: CupertinoIcons.heart,
-              onPressed: () {},
+              checked: _savedOnly,
+              onPressed: () => setState(() => _savedOnly = !_savedOnly),
             ),
           ],
         ),
@@ -108,14 +138,34 @@ class _ExplorePageState extends State<ExplorePage> {
                 ),
               ),
               const SizedBox(height: 16),
-              _Featured(
-                place: featured,
-                saved: _saved.contains(featured.name),
-                onSave: () => _toggle(featured),
-                onOpen: () => _open(context, featured),
-              ),
-              const SizedBox(height: 28),
-              const SectionTitle('Popular this month'),
+              if (featured == null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 80),
+                  child: Text(
+                    _savedOnly ? 'No saved places here.' : 'No places match.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 17,
+                      color: CupertinoColors.secondaryLabel.resolveFrom(
+                        context,
+                      ),
+                    ),
+                  ),
+                )
+              else ...<Widget>[
+                _Featured(
+                  place: featured,
+                  saved: saved.contains(featured.name),
+                  onSave: () => toggleSaved(featured),
+                  onOpen: () => _open(context, featured),
+                ),
+                const SizedBox(height: 28),
+                SectionTitle(switch (_sort) {
+                  'Nearest' => 'Nearest to you',
+                  'Price' => 'Lowest price first',
+                  _ => 'Popular this month',
+                }),
+              ],
               for (var i = 0; i < rest.length; i += 2)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 18),
@@ -128,8 +178,8 @@ class _ExplorePageState extends State<ExplorePage> {
                           child: j < rest.length
                               ? _PlaceTile(
                                   place: rest[j],
-                                  saved: _saved.contains(rest[j].name),
-                                  onSave: () => _toggle(rest[j]),
+                                  saved: saved.contains(rest[j].name),
+                                  onSave: () => toggleSaved(rest[j]),
                                   onOpen: () => _open(context, rest[j]),
                                 )
                               : const SizedBox(),
@@ -326,7 +376,19 @@ class PlacePage extends StatefulWidget {
 }
 
 class _PlacePageState extends State<PlacePage> {
-  bool _saved = false;
+  @override
+  void initState() {
+    super.initState();
+    savedPlaces.addListener(_savedChanged);
+  }
+
+  @override
+  void dispose() {
+    savedPlaces.removeListener(_savedChanged);
+    super.dispose();
+  }
+
+  void _savedChanged() => setState(() {});
 
   @override
   Widget build(BuildContext context) {
@@ -375,9 +437,11 @@ class _PlacePageState extends State<PlacePage> {
       ],
       toolbar: <GlassBarItem>[
         GlassBarItem(
-          icon: _saved ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
-          semanticLabel: 'Save',
-          onPressed: () => setState(() => _saved = !_saved),
+          icon: savedPlaces.value.contains(p.name)
+              ? CupertinoIcons.heart_fill
+              : CupertinoIcons.heart,
+          semanticLabel: savedPlaces.value.contains(p.name) ? 'Saved' : 'Save',
+          onPressed: () => toggleSaved(p),
         ),
         GlassBarItem(
           icon: CupertinoIcons.map,
@@ -553,9 +617,18 @@ class _BookingSheetState extends State<BookingSheet> {
             children: <Widget>[
               Text('Guests', style: TextStyle(fontSize: 17, color: label)),
               const Spacer(),
-              // Two buttons in a group melt into one capsule.
+              Text(
+                '$_guests',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w600,
+                  color: label,
+                ),
+              ),
+              const SizedBox(width: 14),
+              // Two buttons side by side in a group melt into one capsule.
               GlassGroup(
-                spacing: 12,
+                spacing: 16,
                 child: Row(
                   children: <Widget>[
                     GlassButton(
@@ -565,18 +638,7 @@ class _BookingSheetState extends State<BookingSheet> {
                           ? () => setState(() => _guests--)
                           : null,
                     ),
-                    SizedBox(
-                      width: 44,
-                      child: Text(
-                        '$_guests',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w600,
-                          color: label,
-                        ),
-                      ),
-                    ),
+                    const SizedBox(width: 8),
                     GlassButton(
                       icon: CupertinoIcons.add,
                       semanticLabel: 'More guests',

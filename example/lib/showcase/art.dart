@@ -43,6 +43,8 @@ class Place {
     required this.temperature,
     required this.photo,
     required this.about,
+    this.km = 0,
+    this.seasons = const <String>{},
   });
 
   final String name;
@@ -53,6 +55,26 @@ class Place {
   final int temperature;
   final String photo;
   final String about;
+
+  /// How far it is, as if from London (kilometers), for sorting by nearest.
+  final int km;
+
+  /// The seasons it is best in: Spring, Summer, Autumn or Winter.
+  final Set<String> seasons;
+}
+
+/// The places saved with a heart, on Explore and on each place's page.
+final ValueNotifier<Set<String>> savedPlaces = ValueNotifier<Set<String>>(
+  <String>{'Isle of Skye'},
+);
+
+/// Saves [place], or unsaves it if it was saved.
+void toggleSaved(Place place) {
+  final Set<String> saved = Set<String>.of(savedPlaces.value);
+  if (!saved.remove(place.name)) {
+    saved.add(place.name);
+  }
+  savedPlaces.value = saved;
 }
 
 const List<Place> places = <Place>[
@@ -64,6 +86,8 @@ const List<Place> places = <Place>[
     price: 1290,
     temperature: 14,
     photo: 'fjords',
+    km: 900,
+    seasons: <String>{'Summer'},
     about:
         'Sheer granite cliffs over deep blue water, a ferry ride from '
         'Stavanger. Hike to the edge at sunrise, before the boats arrive.',
@@ -76,6 +100,8 @@ const List<Place> places = <Place>[
     price: 1180,
     temperature: 11,
     photo: 'matterhorn',
+    km: 950,
+    seasons: <String>{'Summer', 'Winter'},
     about:
         'The pyramid peak above Zermatt, its larch forests and car-free '
         'streets. A cog railway climbs to the glaciers.',
@@ -88,6 +114,8 @@ const List<Place> places = <Place>[
     price: 720,
     temperature: 22,
     photo: 'yosemite',
+    km: 8560,
+    seasons: <String>{'Spring', 'Autumn'},
     about:
         'Granite walls, giant sequoias and waterfalls along the Merced '
         'River, with meadows that glow at dusk.',
@@ -100,6 +128,8 @@ const List<Place> places = <Place>[
     price: 890,
     temperature: 13,
     photo: 'skye',
+    km: 800,
+    seasons: <String>{'Spring', 'Summer'},
     about:
         'The ridges of the Quiraing, fairy pools and lighthouses on '
         'wind-swept cliffs over the Atlantic.',
@@ -112,6 +142,8 @@ const List<Place> places = <Place>[
     price: 640,
     temperature: 24,
     photo: 'lisbon',
+    km: 1580,
+    seasons: <String>{'Spring', 'Autumn'},
     about:
         'Yellow trams climb tiled hills to viewpoints over the Tagus, '
         'with fado and pastries in every street.',
@@ -124,6 +156,8 @@ const List<Place> places = <Place>[
     price: 560,
     temperature: 18,
     photo: 'neuschwanstein',
+    km: 1000,
+    seasons: <String>{'Autumn', 'Winter'},
     about:
         'A fairy-tale castle on a crag above Alpine lakes, in the '
         'foothills of southern Bavaria.',
@@ -136,6 +170,8 @@ const List<Place> places = <Place>[
     price: 1540,
     temperature: 17,
     photo: 'wanaka',
+    km: 18900,
+    seasons: <String>{'Summer', 'Autumn'},
     about:
         'A willow standing in still water under the Southern Alps, an '
         'hour from Queenstown.',
@@ -148,6 +184,8 @@ const List<Place> places = <Place>[
     price: 690,
     temperature: 19,
     photo: 'golden_gate',
+    km: 8630,
+    seasons: <String>{'Autumn'},
     about:
         'Fog rolling under the Golden Gate, cable cars on steep hills '
         'and Pacific beaches at the end of the park.',
@@ -160,6 +198,8 @@ const List<Place> places = <Place>[
     price: 780,
     temperature: 25,
     photo: 'cinque_terre',
+    km: 1100,
+    seasons: <String>{'Spring', 'Autumn'},
     about:
         'Five pastel villages on cliffs above the Ligurian Sea, joined by '
         'trails through vineyards.',
