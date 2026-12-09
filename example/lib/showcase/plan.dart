@@ -250,57 +250,61 @@ class _TripCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 230,
-      child: Stack(
-        children: <Widget>[
-          Positioned.fill(child: Photo(trip.photo, radius: 28)),
-          Positioned(
-            left: 18,
-            bottom: 16,
-            right: 18,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  name,
-                  style: const TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.4,
-                    color: Color(0xFFFFFFFF),
+    // Room above the text for the chip: its line, its padding and gaps.
+    final double chip = MediaQuery.textScalerOf(context).scale(15) * 1.25;
+    return Stack(
+      children: <Widget>[
+        Positioned.fill(child: Photo(trip.photo, radius: 28)),
+        // At least 230pt, its text at the bottom; taller when the text
+        // needs it, at the largest text sizes.
+        SizedBox(
+          width: double.infinity,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 230),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(18, 14 + 14 + chip + 8, 18, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    name,
+                    style: const TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.4,
+                      color: Color(0xFFFFFFFF),
+                    ),
                   ),
-                ),
-                Text(
-                  '${trip.name}, ${trip.country} · ${_span(depart, back)}',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    color: Color(0xCCFFFFFF),
+                  Text(
+                    '${trip.name}, ${trip.country} · ${_span(depart, back)}',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      color: Color(0xCCFFFFFF),
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          Positioned(
-            top: 14,
-            right: 14,
-            child: Glass(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 7,
-                ),
-                child: GlassLabel(switch (_daysLeft) {
-                  < 0 => 'Departed',
-                  0 => 'Today',
-                  1 => 'Tomorrow',
-                  final int days => 'In $days days',
-                }, icon: CupertinoIcons.airplane),
+                ],
               ),
             ),
           ),
-        ],
-      ),
+        ),
+        Positioned(
+          top: 14,
+          right: 14,
+          child: Glass(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              child: GlassLabel(switch (_daysLeft) {
+                < 0 => 'Departed',
+                0 => 'Today',
+                1 => 'Tomorrow',
+                final int days => 'In $days days',
+              }, icon: CupertinoIcons.airplane),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
