@@ -1103,7 +1103,10 @@ class _GlassPageState extends State<GlassPage>
     try {
       final Rect? top = _topArea;
       if (top != null && _topShown.value > 0) {
-        final double? luma = await glassBackdropUnder(top)?.luminance(top);
+        final double? luma = await glassBackdropUnder(
+          top,
+          _barKey.currentContext?.findRenderObject(),
+        )?.luminance(top);
         if (mounted && luma != null) {
           _topLook.sample(luma, dark: _systemDark);
         }
@@ -1112,6 +1115,7 @@ class _GlassPageState extends State<GlassPage>
       if (bottom != null && mounted && _bottomShown.value > 0) {
         final double? luma = await glassBackdropUnder(
           bottom,
+          _barKey.currentContext?.findRenderObject(),
         )?.luminance(bottom);
         if (mounted && luma != null) {
           _bottomLook.sample(luma, dark: _systemDark);

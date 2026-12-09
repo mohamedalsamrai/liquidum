@@ -42,7 +42,10 @@ class _StudioPageState extends State<StudioPage> {
           final EdgeInsets pad = MediaQuery.paddingOf(context);
           return Stack(
             children: <Widget>[
-              const Positioned.fill(child: Photo('jellyfish')),
+              // The backdrop the glass shares its reads of.
+              const Positioned.fill(
+                child: GlassBackdrop(child: Photo('jellyfish')),
+              ),
               ListView(
                 padding: EdgeInsets.fromLTRB(
                   16,

@@ -116,7 +116,9 @@ class ScreenAnchorLayer extends ContainerLayer {
 
 /// Draws passes of [anchor]'s painter that lie elsewhere in the layer tree
 /// (a glass's frost, drawn by the backdrop under it) where that painter is
-/// in each frame, as [ScreenAnchorLayer] does its own.
+/// in each frame, as [ScreenAnchorLayer] does its own, and clipped as it is:
+/// by the clips the painter is under and this layer isn't (a list's, as it
+/// scrolls).
 ///
 /// Moved by an offset alone where it can be: a transform layer there would
 /// keep the engine from sharing the backdrop's reads. While [anchor] is not
@@ -128,6 +130,40 @@ class ScreenSlotLayer extends ContainerLayer {
   // From the painter's coordinates to this layer's parent's, as last drawn;
   // null while it draws nothing.
   Matrix4? _drawn;
+
+  // The painter's clips, as last drawn.
+  List<_Clip> _drawnClips = const <_Clip>[];
+
+  /// The clips it last drew its passes under, in the painter's coordinates:
+  /// each a [Rect], [RRect], [RSuperellipse] or [Path].
+  @visibleForTesting
+  List<Object> get debugClips => <Object>[
+    for (final _Clip clip in _drawnClips) clip.shape,
+  ];
+
+  // The clips the painter is drawn under now that this layer is not, in the
+  // painter's coordinates.
+  List<_Clip> _clips() {
+    final ScreenAnchorLayer? anchor = this.anchor;
+    final Matrix4? toPainter = anchor == null
+        ? null
+        : Matrix4.tryInvert(anchor.toScreen);
+    if (anchor == null || toPainter == null) {
+      return const <_Clip>[];
+    }
+    final mine = <Layer>{};
+    for (Layer? l = this; l != null; l = l.parent) {
+      mine.add(l);
+    }
+    return <_Clip>[
+      for (
+        ContainerLayer? l = anchor.parent;
+        l != null && !mine.contains(l);
+        l = l.parent
+      )
+        ?_Clip.of(l, toPainter),
+    ];
+  }
 
   // Where it draws now: null while its painter is not drawn.
   Matrix4? _where() {
@@ -153,6 +189,8 @@ class ScreenSlotLayer extends ContainerLayer {
     final Matrix4? drawn = _drawn;
     if (where == null ? drawn != null : drawn == null || !_same(where, drawn)) {
       markNeedsAddToScene();
+    } else if (where != null && !_Clip.sameAll(_clips(), _drawnClips)) {
+      markNeedsAddToScene();
     }
     super.updateSubtreeNeedsAddToScene();
   }
@@ -163,6 +201,7 @@ class ScreenSlotLayer extends ContainerLayer {
     _drawn = where;
     if (where == null) {
       // Nothing, and nothing kept to be drawn again.
+      _drawnClips = const <_Clip>[];
       engineLayer = null;
       return;
     }
@@ -180,7 +219,14 @@ class ScreenSlotLayer extends ContainerLayer {
         oldLayer: old is ui.TransformEngineLayer ? old : null,
       );
     }
+    final List<_Clip> clips = _drawnClips = _clips();
+    for (final _Clip clip in clips) {
+      clip.push(builder);
+    }
     addChildrenToScene(builder);
+    for (var i = 0; i < clips.length; i++) {
+      builder.pop();
+    }
     builder.pop();
   }
 
@@ -190,6 +236,103 @@ class ScreenSlotLayer extends ContainerLayer {
     if (drawn != null) {
       transform.multiply(drawn);
     }
+  }
+}
+
+// A clip layer's clip, moved into a painter's coordinates.
+class _Clip {
+  const _Clip(this.shape, this.behavior, this.source, this.toPainter);
+
+  /// Its shape: a [Rect], [RRect] or [RSuperellipse] moved there, or a
+  /// [Path] moved or transformed there.
+  final Object shape;
+  final Clip behavior;
+
+  /// The clip layer's own shape, and the transform from its coordinates to
+  /// the painter's: what [shape] was worked out from.
+  final Object source;
+  final Matrix4 toPainter;
+
+  /// The clip of [layer], if it clips, with [toPainter] from the screen's
+  /// physical pixels to the painter's coordinates.
+  static _Clip? of(ContainerLayer layer, Matrix4 toPainter) {
+    final Object? shape;
+    final Clip behavior;
+    if (layer is ClipRectLayer) {
+      shape = layer.clipRect;
+      behavior = layer.clipBehavior;
+    } else if (layer is ClipRRectLayer) {
+      shape = layer.clipRRect;
+      behavior = layer.clipBehavior;
+    } else if (layer is ClipRSuperellipseLayer) {
+      shape = layer.clipRSuperellipse;
+      behavior = layer.clipBehavior;
+    } else if (layer is ClipPathLayer) {
+      shape = layer.clipPath;
+      behavior = layer.clipBehavior;
+    } else {
+      return null;
+    }
+    if (shape == null || behavior == Clip.none) {
+      return null;
+    }
+    final Matrix4 m = toPainter.clone()..multiply(_toScreen(layer).$1);
+    final Offset? shift = _asOffset(m);
+    if (shift != null) {
+      return _Clip(
+        switch (shape) {
+          final Rect r => r.shift(shift),
+          final RRect r => r.shift(shift),
+          final RSuperellipse r => r.shift(shift),
+          final Path p => p.shift(shift),
+          _ => throw StateError('$shape'),
+        },
+        behavior,
+        shape,
+        m,
+      );
+    }
+    final Path path = switch (shape) {
+      final Rect r => Path()..addRect(r),
+      final RRect r => Path()..addRRect(r),
+      final RSuperellipse r => Path()..addRSuperellipse(r),
+      final Path p => p,
+      _ => throw StateError('$shape'),
+    };
+    return _Clip(path.transform(m.storage), behavior, shape, m);
+  }
+
+  void push(ui.SceneBuilder builder) {
+    switch (shape) {
+      case final Rect r:
+        builder.pushClipRect(r, clipBehavior: behavior);
+      case final RRect r:
+        builder.pushClipRRect(r, clipBehavior: behavior);
+      case final RSuperellipse r:
+        builder.pushClipRSuperellipse(r, clipBehavior: behavior);
+      case final Path p:
+        builder.pushClipPath(p, clipBehavior: behavior);
+    }
+  }
+
+  // Whether [a] and [b] clip the same: from the same shapes (a path, the
+  // same path), moved the same.
+  static bool sameAll(List<_Clip> a, List<_Clip> b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (var i = 0; i < a.length; i++) {
+      final _Clip x = a[i];
+      final _Clip y = b[i];
+      if (x.behavior != y.behavior ||
+          !(x.source is Path
+              ? identical(x.source, y.source)
+              : x.source == y.source) ||
+          !_same(x.toPainter, y.toPainter)) {
+        return false;
+      }
+    }
+    return true;
   }
 }
 

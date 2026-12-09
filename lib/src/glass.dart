@@ -389,7 +389,7 @@ class _GlassState extends State<Glass> with TickerProviderStateMixin {
       box.getTransformTo(null),
       Offset.zero & box.size,
     );
-    final GlassBackdropState? backdrop = glassBackdropUnder(rect);
+    final GlassBackdropState? backdrop = glassBackdropUnder(rect, box);
     if (backdrop == null) {
       return;
     }
@@ -613,6 +613,7 @@ class _GlassGroupState extends State<GlassGroup>
     }
     final GlassBackdropState? backdrop = glassBackdropUnder(
       rects.reduce((Rect a, Rect b) => a.expandToInclude(b)),
+      context.findRenderObject(),
     );
     if (backdrop == null) {
       return;

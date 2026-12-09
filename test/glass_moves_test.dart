@@ -160,8 +160,10 @@ void main() {
     expect(_slotOffset(slot), const Offset(0, 80));
   });
 
-  testWidgets('glass scrolled across the edge of a list that clips it draws '
-      'its own frost, clipped with it', (WidgetTester tester) async {
+  testWidgets('glass scrolled across the edge of a list that clips it shares '
+      "its backdrop's reads, its frost clipped with it", (
+    WidgetTester tester,
+  ) async {
     final controller = ScrollController();
     addTearDown(controller.dispose);
     await _pumpWithShaders(
@@ -193,26 +195,126 @@ void main() {
     // Half of it above the list's top edge.
     controller.jumpTo(80);
     await tester.pump();
-    expect(
-      tester.layers.whereType<ScreenSlotLayer>(),
-      isEmpty,
-      reason: "no frost drawn by the backdrop, outside the list's clip",
-    );
     final ScreenAnchorLayer anchor = _anchors(tester).single;
-    expect(_filters(anchor), hasLength(3), reason: 'its frost and its glass');
-    final clips = <Rect>[
-      for (ContainerLayer? l = anchor.parent; l != null; l = l.parent)
-        if (l is ClipRectLayer) l.clipRect!,
-    ];
-    expect(
-      clips.map((Rect r) => r.size),
-      contains(const Size(800, 300)),
-      reason: "under the list's clip",
-    );
+    expect(_filters(anchor), hasLength(1), reason: 'its glass, not its frost');
     expect(
       _origin(anchor),
       Offset(0, 100 + 50 - 80) * tester.view.devicePixelRatio,
     );
+    // Its frost, drawn by the backdrop where the glass is, under the list's
+    // clip there: the list's top edge, 30 points into the glass.
+    final ScreenSlotLayer slot = tester.layers
+        .whereType<ScreenSlotLayer>()
+        .single;
+    expect(_slotOffset(slot), const Offset(0, 100 + 50 - 80));
+    expect(slot.debugClips, <Object>[const Rect.fromLTWH(0, 30, 800, 300)]);
+
+    // Scrolled back into the list, under its clip all the same.
+    controller.jumpTo(0);
+    await tester.pump();
+    expect(_slotOffset(slot), const Offset(0, 150));
+    expect(slot.debugClips, <Object>[const Rect.fromLTWH(0, -50, 800, 300)]);
+  });
+
+  testWidgets('frost that glass shares under a clip by a path is clipped by '
+      'it, and kept as drawn while nothing moves', (WidgetTester tester) async {
+    await _pumpWithShaders(
+      tester,
+      CupertinoApp(
+        home: Stack(
+          children: <Widget>[
+            const Positioned.fill(
+              child: GlassBackdrop(child: ColoredBox(color: Color(0xFF808080))),
+            ),
+            Positioned.fill(
+              child: ClipOval(
+                child: ListView(
+                  children: const <Widget>[
+                    SizedBox(height: 200),
+                    SizedBox(
+                      height: 60,
+                      child: Glass(child: SizedBox.expand()),
+                    ),
+                    SizedBox(height: 2000),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final ScreenSlotLayer slot = tester.layers
+        .whereType<ScreenSlotLayer>()
+        .single;
+    // The list's clip, and the oval's, around the screen: in the glass's
+    // coordinates, 200 points down.
+    final List<Object> clips = slot.debugClips;
+    expect(
+      clips.whereType<Rect>().single,
+      const Rect.fromLTWH(0, -200, 800, 600),
+    );
+    expect(
+      clips.whereType<Path>().single.getBounds(),
+      const Rect.fromLTWH(0, -200, 800, 600),
+    );
+    await tester.pump();
+    expect(_drawnAgain(slot), isFalse);
+  });
+
+  testWidgets('frost that glass shares under a clip that is scaled is clipped '
+      'as the clip is drawn, and kept as drawn while nothing moves', (
+    WidgetTester tester,
+  ) async {
+    await _pumpWithShaders(
+      tester,
+      CupertinoApp(
+        home: Stack(
+          children: <Widget>[
+            const Positioned.fill(
+              child: GlassBackdrop(child: ColoredBox(color: Color(0xFF808080))),
+            ),
+            // The clip scaled up twice, the glass under it scaled back: the
+            // glass is only moved from the backdrop, its clip is not.
+            Positioned(
+              left: 0,
+              top: 0,
+              width: 400,
+              height: 300,
+              child: Transform.scale(
+                scale: 2,
+                alignment: Alignment.topLeft,
+                child: ClipRect(
+                  child: Transform.scale(
+                    scale: 0.5,
+                    alignment: Alignment.topLeft,
+                    child: const Stack(
+                      children: <Widget>[
+                        Positioned(
+                          left: 20,
+                          top: 40,
+                          width: 200,
+                          height: 80,
+                          child: Glass(child: SizedBox.expand()),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final ScreenSlotLayer slot = tester.layers
+        .whereType<ScreenSlotLayer>()
+        .single;
+    // The clip, 400 by 300 points scaled twice, from where the glass is.
+    final Path clip = slot.debugClips.single as Path;
+    expect(clip.getBounds(), const Rect.fromLTRB(-20, -40, 780, 560));
+    await tester.pump();
+    expect(_drawnAgain(slot), isFalse);
   });
 
   testWidgets("a page's bar glass still shares the page's backdrop", (
@@ -517,6 +619,14 @@ bool _covers(Rect outer, Rect inner) =>
     outer.bottom >= inner.bottom - 1e-3;
 
 // Where [slot] draws its children, in its parent's coordinates.
+// Whether [slot] would be drawn again, rather than kept as it was drawn, in
+// the next frame as things are now.
+bool _drawnAgain(ScreenSlotLayer slot) {
+  // ignore: invalid_use_of_protected_member
+  slot.updateSubtreeNeedsAddToScene();
+  return slot.debugSubtreeNeedsAddToScene!;
+}
+
 Offset _slotOffset(ScreenSlotLayer slot) {
   final Matrix4 m = Matrix4.identity();
   slot.applyTransform(null, m);
