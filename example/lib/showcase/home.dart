@@ -23,9 +23,43 @@ class _HomePageState extends State<HomePage> {
   final Map<String, bool> _devices = <String, bool>{
     'Floor Lamp': true,
     'Ceiling Fan': false,
-    'Blinds': true,
+    'Blinds': false,
     'Front Door': true,
   };
+
+  // The lights on: the Living Room's and the Floor Lamp.
+  int get _lightsOn => (_lights ? 1 : 0) + (_devices['Floor Lamp']! ? 1 : 0);
+
+  // A scene sets the lights, their brightness and warmth, and the blinds;
+  // at night it locks the door. Evening is how Home opens.
+  void _apply(String scene) {
+    _scene = scene;
+    switch (scene) {
+      case 'Morning':
+        _lights = true;
+        _brightness = 0.6;
+        _warmth = 0.2;
+        _devices['Floor Lamp'] = false;
+        _devices['Blinds'] = true;
+      case 'Day':
+        _lights = false;
+        _devices['Floor Lamp'] = false;
+        _devices['Blinds'] = true;
+      case 'Evening':
+        _lights = true;
+        _brightness = 0.7;
+        _warmth = 0.35;
+        _devices['Floor Lamp'] = true;
+        _devices['Blinds'] = false;
+      case 'Night':
+        _lights = true;
+        _brightness = 0.15;
+        _warmth = 0.9;
+        _devices['Floor Lamp'] = false;
+        _devices['Blinds'] = false;
+        _devices['Front Door'] = true;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -87,11 +121,17 @@ class _HomePageState extends State<HomePage> {
                       ),
                       _Status(
                         icon: CupertinoIcons.lightbulb_fill,
-                        text: _lights ? '3 lights on' : 'Lights off',
+                        text: switch (_lightsOn) {
+                          0 => 'Lights off',
+                          1 => '1 light on',
+                          final int n => '$n lights on',
+                        },
                       ),
-                      const _Status(
-                        icon: CupertinoIcons.lock_fill,
-                        text: 'Locked',
+                      _Status(
+                        icon: _devices['Front Door']!
+                            ? CupertinoIcons.lock_fill
+                            : CupertinoIcons.lock_open_fill,
+                        text: _devices['Front Door']! ? 'Locked' : 'Unlocked',
                       ),
                     ],
                   ),
@@ -106,7 +146,7 @@ class _HomePageState extends State<HomePage> {
                         'Night': Text('Night'),
                       },
                       groupValue: _scene,
-                      onValueChanged: (String s) => setState(() => _scene = s),
+                      onValueChanged: (String s) => setState(() => _apply(s)),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -115,9 +155,12 @@ class _HomePageState extends State<HomePage> {
                       children: <Widget>[
                         Row(
                           children: <Widget>[
-                            const _Badge(
+                            // Gray while off, as the devices' badges.
+                            _Badge(
                               icon: CupertinoIcons.lightbulb_fill,
-                              color: Color(0xFFFFB340),
+                              color: _lights
+                                  ? const Color(0xFFFFB340)
+                                  : const Color(0xFF8E8E93),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
@@ -138,10 +181,12 @@ class _HomePageState extends State<HomePage> {
                         const SizedBox(height: 18),
                         _SliderRow(
                           icon: CupertinoIcons.sun_max_fill,
+                          // Off, the lights' sliders are disabled.
                           child: GlassSlider(
                             value: _brightness,
-                            onChanged: (double v) =>
-                                setState(() => _brightness = v),
+                            onChanged: _lights
+                                ? (double v) => setState(() => _brightness = v)
+                                : null,
                           ),
                         ),
                         const SizedBox(height: 10),
@@ -150,8 +195,9 @@ class _HomePageState extends State<HomePage> {
                           child: GlassSlider(
                             value: _warmth,
                             activeColor: const Color(0xFFFF8D28),
-                            onChanged: (double v) =>
-                                setState(() => _warmth = v),
+                            onChanged: _lights
+                                ? (double v) => setState(() => _warmth = v)
+                                : null,
                           ),
                         ),
                       ],
@@ -412,6 +458,13 @@ class _Device extends StatelessWidget {
     required this.onChanged,
   });
 
+  // What a device's state reads as, on and off.
+  static const Map<String, (String, String)> _states =
+      <String, (String, String)>{
+        'Blinds': ('Open', 'Closed'),
+        'Front Door': ('Locked', 'Unlocked'),
+      };
+
   static const Map<String, (IconData, Color)> _looks =
       <String, (IconData, Color)>{
         'Floor Lamp': (CupertinoIcons.lightbulb_fill, Color(0xFFFFB340)),
@@ -443,7 +496,10 @@ class _Device extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 14),
-            _Title(name, on ? 'On' : 'Off'),
+            _Title(
+              name,
+              on ? (_states[name]?.$1 ?? 'On') : (_states[name]?.$2 ?? 'Off'),
+            ),
           ],
         ),
       ),
