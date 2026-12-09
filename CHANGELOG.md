@@ -76,6 +76,16 @@
   under it or in a hidden tab. Tapping the
   selected tab again on its first page still does nothing, as in UIKit
   ([#27](https://github.com/mohamedalsamrai/liquidum/issues/27)).
+* Fix: at larger text sizes, the bars grow as UIKit's do, as measured on
+  iOS 26.5 at each of its twelve text sizes
+  ([#23](https://github.com/mohamedalsamrai/liquidum/issues/23)). They
+  grew as all of the app's text does, 2.35 times at accessibility extra
+  large, so large titles were cut through their letters, bar icons
+  overflowed their glass and a tab bar's labels ran into each other. Now a
+  large title takes UIKit's size (52pt at accessibility extra large) and its
+  row grows to fit it; the items' labels and icons, the inline title and the
+  search fields stop growing at the extra extra large size; and a tab bar's
+  labels keep their 10pt while its badges grow to 16pt.
 
 ## 1.0.3
 

@@ -2,9 +2,11 @@ import 'dart:math' as math;
 
 // ignore: deprecated_member_use
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquidum/liquidum.dart';
+import 'package:liquidum/src/glass.dart' show GlassVibrantLabel;
 
 void main() {
   // UIKit's iPhone 17 Pro Max: 440 x 956, status bar 62, home indicator 34.
@@ -212,6 +214,63 @@ void main() {
     scroll.jumpTo(100);
     await tester.pumpAndSettle();
     expect(tester.getRect(titles.first).top, closeTo(20, 1));
+  });
+
+  testWidgets("at the largest text sizes the bars grow as UIKit's do", (
+    WidgetTester tester,
+  ) async {
+    // Accessibility extra large: iOS's body text at 40pt for 17pt.
+    tester.platformDispatcher.textScaleFactorTestValue = 40 / 17;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pump(
+      tester,
+      GlassPage(
+        title: 'Inbox',
+        largeTitle: true,
+        leading: <GlassBarItem>[GlassBarItem(label: 'Edit', onPressed: () {})],
+        actions: <GlassBarItem>[
+          GlassBarItem(icon: CupertinoIcons.add, onPressed: () {}),
+        ],
+        child: ListView(
+          children: <Widget>[
+            for (var i = 0; i < 40; i++)
+              SizedBox(height: 44, child: Text('$i')),
+          ],
+        ),
+      ),
+    );
+    // UIKit's 52pt large title, whole: its row 13.33pt taller.
+    final Finder large = find.text('Inbox').first;
+    expect(tester.widget<Text>(large).style!.fontSize, 52);
+    final RenderParagraph title = tester.renderObject(large);
+    expect(
+      title.size.height,
+      greaterThanOrEqualTo(title.getMinIntrinsicHeight(title.size.width)),
+      reason: 'the title is not cut off',
+    );
+    // The content starts under the grown row: 62 + 54 + 52 + 13.33.
+    expect(tester.getTopLeft(find.text('0')).dy, closeTo(181.33, 0.01));
+    // The items stop growing at UIKit's extra extra large: 21pt text, and
+    // icons 21/17 of their size, drawn without the app's scaling on top.
+    GlassVibrantLabel label(bool Function(GlassVibrantLabel) test) =>
+        tester.widget<GlassVibrantLabel>(
+          find.byWidgetPredicate(
+            (Widget w) => w is GlassVibrantLabel && test(w),
+          ),
+        );
+    final GlassVibrantLabel edit = label(
+      (GlassVibrantLabel l) => l.label == 'Edit',
+    );
+    expect(edit.style.fontSize, 21);
+    final GlassVibrantLabel add = label(
+      (GlassVibrantLabel l) => l.icon == CupertinoIcons.add,
+    );
+    expect(add.iconSize, closeTo(26 * 21 / 17, 1e-9));
+    expect(add.iconBox, closeTo(23.33 * 21 / 17, 1e-9));
+    expect(
+      MediaQuery.textScalerOf(tester.element(find.byWidget(edit))),
+      TextScaler.noScaling,
+    );
   });
 
   testWidgets('the search field makes room for a close button', (

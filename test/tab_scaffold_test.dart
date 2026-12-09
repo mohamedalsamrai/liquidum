@@ -98,6 +98,20 @@ void main() {
     );
   });
 
+  testWidgets("at the largest text sizes the tab labels keep UIKit's 10pt, "
+      'and the badge grows to 16pt', (WidgetTester tester) async {
+    // Accessibility extra large: iOS's body text at 40pt for 17pt.
+    tester.platformDispatcher.textScaleFactorTestValue = 40 / 17;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(app());
+    final Finder home = find.text('Home').first;
+    expect(tester.widget<Text>(home).textScaler, TextScaler.noScaling);
+    expect(tester.getSize(home).height, lessThan(13));
+    final Finder badge = find.text('3').first;
+    expect(tester.widget<Text>(badge).style!.fontSize, 16);
+    expect(tester.widget<Text>(badge).textScaler, TextScaler.noScaling);
+  });
+
   testWidgets('pushed pages stay in their tab; reselecting pops them', (
     WidgetTester tester,
   ) async {
