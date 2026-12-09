@@ -108,6 +108,180 @@ void main() {
     expect(find.text('Detail'), findsNothing);
   });
 
+  // A tab scaffold on the root navigator, its first tab a page titled
+  // "List" with a "+", its second [other].
+  Future<void> showTabs(
+    WidgetTester tester, {
+    Widget other = const SizedBox.expand(),
+    bool largeTitle = true,
+    GlassTabController? controller,
+  }) async {
+    tester.view.physicalSize = const Size(440, 956);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 62, bottom: 34);
+    addTearDown(tester.view.reset);
+    navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      CupertinoApp(
+        navigatorKey: navigator,
+        home: GlassTabScaffold(
+          controller: controller,
+          tabs: <GlassTab>[
+            GlassTab(
+              icon: CupertinoIcons.house,
+              label: 'Home',
+              page: GlassPage(
+                title: 'List',
+                largeTitle: largeTitle,
+                actions: icons(<IconData>[CupertinoIcons.add]),
+                child: const SizedBox.expand(),
+              ),
+            ),
+            GlassTab(icon: CupertinoIcons.star, label: 'Other', page: other),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // Whether the bar's title [title] is fading, or faded.
+  bool titleFaded(WidgetTester tester, String title) => tester
+      .widgetList<Opacity>(
+        find.ancestor(of: find.text(title), matching: find.byType(Opacity)),
+      )
+      .any((Opacity o) => o.opacity < 1);
+
+  testWidgets("a page pushed over a tab scaffold's page keeps the bar too, "
+      "as UIKit's hidesBottomBarWhenPushed", (WidgetTester tester) async {
+    await showTabs(tester);
+    // On the root navigator, over the tabs and their bar: the page under
+    // is in the tab's own navigator.
+    push(icons(<IconData>[CupertinoIcons.ellipsis, CupertinoIcons.share]));
+    await frames(tester, 6);
+    final List<Rect> glass = morphing(tester);
+    expect(glass, isNotEmpty, reason: 'the bar goes from page to page');
+    // The back button materializing at its place, not riding the page.
+    expectRect(glass.first, const Rect.fromLTWH(20, 62, 44, 44), 0.1);
+    for (var i = 0; i < 6; i++) {
+      await frames(tester, 2);
+      expect(morphing(tester).last.right, inInclusiveRange(419, 430));
+    }
+    await tester.pumpAndSettle();
+    expect(morphing(tester), isEmpty);
+    expect(find.text('Detail'), findsOneWidget);
+
+    navigator.currentState!.pop();
+    await frames(tester, 5);
+    expect(morphing(tester), isNotEmpty);
+    await tester.pumpAndSettle();
+    expect(find.text('Detail'), findsNothing);
+  });
+
+  testWidgets("a page pushed over a tab scaffold goes from the selected tab's "
+      'page, not from a hidden one', (WidgetTester tester) async {
+    await showTabs(
+      tester,
+      other: GlassPage(
+        title: 'Saved',
+        actions: icons(<IconData>[
+          CupertinoIcons.ellipsis,
+          CupertinoIcons.share,
+        ]),
+        child: const SizedBox.expand(),
+      ),
+    );
+    // The first tab's page stays, hidden, under the second.
+    await tester.tap(find.text('Other').first);
+    await tester.pumpAndSettle();
+    push(icons(<IconData>[CupertinoIcons.ellipsis, CupertinoIcons.share]));
+    await frames(tester, 6);
+    // The second tab's platter is the pushed page's: it stays as it is. From
+    // the hidden tab's "+", it would be swelling from 54pt wide.
+    final Rect platter = morphing(tester).last;
+    expect(platter.width, greaterThan(80));
+    expect(platter.right, inInclusiveRange(419, 430));
+    await tester.pumpAndSettle();
+    expect(find.text('Detail'), findsOneWidget);
+  });
+
+  for (final otherIsPage in <bool>[true, false]) {
+    testWidgets(
+      "a tab's page has its title back after a page over the tabs pops "
+      'with another tab selected${otherIsPage ? '' : ', not a GlassPage'}',
+      (WidgetTester tester) async {
+        final controller = GlassTabController();
+        addTearDown(controller.dispose);
+        await showTabs(
+          tester,
+          largeTitle: false,
+          controller: controller,
+          other: otherIsPage
+              ? GlassPage(
+                  title: 'Saved',
+                  largeTitle: false,
+                  child: const SizedBox.expand(),
+                )
+              : const SizedBox.expand(),
+        );
+        // The push fades the first tab's title; the other tab is selected
+        // under the page; the page goes, revealing the other tab.
+        push(icons(<IconData>[CupertinoIcons.share]));
+        await tester.pumpAndSettle();
+        controller.index = 1;
+        await tester.pumpAndSettle();
+        navigator.currentState!.pop();
+        await tester.pumpAndSettle();
+        controller.index = 0;
+        await tester.pumpAndSettle();
+        expect(
+          titleFaded(tester, 'List'),
+          isFalse,
+          reason: "the first tab's title shows again",
+        );
+      },
+    );
+  }
+
+  // Presented rather than pushed, a page leaves the page under with its
+  // bar, as UIKit's presentations do.
+  for (final (String how, void Function(WidgetBuilder) present)
+      in <(String, void Function(WidgetBuilder))>[
+        (
+          'as a full-screen dialog',
+          (WidgetBuilder builder) => navigator.currentState!.push(
+            CupertinoPageRoute<void>(fullscreenDialog: true, builder: builder),
+          ),
+        ),
+        (
+          'in a sheet',
+          (WidgetBuilder builder) => showGlassSheet<void>(
+            context: navigator.currentContext!,
+            builder: builder,
+          ),
+        ),
+      ]) {
+    testWidgets("a page presented over a tab scaffold $how leaves the tab's "
+        'bar as it is', (WidgetTester tester) async {
+      await showTabs(tester, largeTitle: false);
+      present(
+        (BuildContext context) => GlassPage(
+          title: 'Detail',
+          actions: icons(<IconData>[CupertinoIcons.share]),
+          child: const SizedBox.expand(),
+        ),
+      );
+      await frames(tester, 6);
+      expect(morphing(tester), isEmpty, reason: 'no bar goes between them');
+      expect(
+        titleFaded(tester, 'List'),
+        isFalse,
+        reason: "the tab's title stays",
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Detail'), findsOneWidget);
+    });
+  }
+
   testWidgets('a platter on one page only melts into its neighbor', (
     WidgetTester tester,
   ) async {

@@ -342,6 +342,8 @@ class _GlassPageState extends State<GlassPage>
     dampingRatio: 1,
     value: 1,
   );
+  // The page whose title this page's push faded: the page under it then.
+  _GlassPageState? _faded;
   ModalRoute<Object?>? _route;
   final GlobalKey _pageKey = GlobalKey();
   final GlobalKey _barKey = GlobalKey();
@@ -359,6 +361,7 @@ class _GlassPageState extends State<GlassPage>
   @override
   void initState() {
     super.initState();
+    _all.add(this);
     WidgetsBinding.instance.addObserver(this);
     _sampler = FrameSampler(
       interval: const Duration(milliseconds: 250),
@@ -421,14 +424,94 @@ class _GlassPageState extends State<GlassPage>
     }
   }
 
-  /// The page under this one in its navigator, if it is a [GlassPage].
+  // Every page there is, for the page under one pushed in another navigator.
+  static final Set<_GlassPageState> _all = <_GlassPageState>{};
+
+  /// The page under this one: in its navigator, if it is a [GlassPage].
+  /// Else, for a page pushed over another navigator's page (as a page over
+  /// a [GlassTabScaffold]'s tabs is, on the root navigator: UIKit's
+  /// hidesBottomBarWhenPushed), that page, on screen under it.
   _GlassPageState? get _below {
     final NavigatorState? navigator = _navigator;
     final List<_GlassPageState>? stack = navigator == null
         ? null
         : _stacks[navigator];
     final int i = stack?.indexOf(this) ?? -1;
-    return i > 0 ? stack![i - 1] : null;
+    if (i > 0) {
+      return stack![i - 1];
+    }
+    if (navigator == null || i < 0) {
+      return null;
+    }
+    // Pushed, that is: not presented (a full-screen dialog, a sheet, a
+    // popup), which leaves the page under with its bar, as in UIKit.
+    final ModalRoute<Object?>? route = _route;
+    if (route is! PageRoute<Object?> || route.fullscreenDialog) {
+      return null;
+    }
+    for (final _GlassPageState page in _all) {
+      if (identical(page, this) || !page.mounted || !page._active) {
+        continue;
+      }
+      final NavigatorState? theirs = page._navigator;
+      final List<_GlassPageState>? pages = theirs == null
+          ? null
+          : _stacks[theirs];
+      // The top page of a navigator inside this page's navigator (not in
+      // this page), drawn: not in a hidden tab.
+      if (pages == null ||
+          !identical(pages.last, page) ||
+          identical(theirs, navigator) ||
+          !_within(theirs!, navigator) ||
+          _contains(page.context) ||
+          !_drawn(page)) {
+        continue;
+      }
+      return page;
+    }
+    return null;
+  }
+
+  // Whether [inner] is in a route of [outer] (or further in). (Asked for its
+  // own context, Navigator.maybeOf gives the navigator itself.)
+  static bool _within(NavigatorState inner, NavigatorState outer) {
+    for (
+      NavigatorState? n = inner.context
+          .findAncestorStateOfType<NavigatorState>();
+      n != null;
+      n = n.context.findAncestorStateOfType<NavigatorState>()
+    ) {
+      if (identical(n, outer)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Whether [other] is inside this page.
+  bool _contains(BuildContext other) {
+    var inside = false;
+    other.visitAncestorElements((Element e) {
+      inside = identical(e, context);
+      return !inside;
+    });
+    return inside;
+  }
+
+  // Whether [page] is drawn: no ancestor leaves it unpainted, as an
+  // Offstage leaves a tab scaffold's hidden tabs.
+  static bool _drawn(_GlassPageState page) {
+    RenderObject? child = page._pageKey.currentContext?.findRenderObject();
+    if (child == null || !child.attached) {
+      return false;
+    }
+    for (RenderObject? o = child.parent; o != null; o = o.parent) {
+      if (!o.paintsChild(child!)) {
+        return false;
+      }
+      child = o;
+    }
+    return true;
   }
 
   // The route's slide moved: a push of this page or a pop of it (by the
@@ -467,6 +550,7 @@ class _GlassPageState extends State<GlassPage>
       below._title
         ..configure(_BarMotion.titleUnderResponse, 1)
         ..target = 0;
+      _faded = below;
     } else {
       _title
         ..configure(_BarMotion.titleLeavingResponse, 1)
@@ -907,6 +991,7 @@ class _GlassPageState extends State<GlassPage>
 
   @override
   void dispose() {
+    _all.remove(this);
     _route?.animation?.removeListener(_routeMoved);
     _route?.animation?.removeStatusListener(_routeStatus);
     _adopted?.dispose();
@@ -923,6 +1008,18 @@ class _GlassPageState extends State<GlassPage>
         SchedulerBinding.instance.addPostFrameCallback((_) => below._refresh());
       }
       t.dispose();
+    }
+    // The page whose title this page's push faded has it back, revealed or
+    // not: the pop may have revealed another (over a tab scaffold, another
+    // tab, selected meanwhile), or none.
+    final _GlassPageState? faded = _faded;
+    _faded = null;
+    if (faded != null &&
+        faded.mounted &&
+        faded._coveredBy == null &&
+        faded._title.value < 1) {
+      faded._title.snap(1);
+      SchedulerBinding.instance.addPostFrameCallback((_) => faded._refresh());
     }
     _barTicker.dispose();
     _leaveStack();
