@@ -91,6 +91,8 @@
   ([#33](https://github.com/mohamedalsamrai/liquidum/issues/33)). It read
   the backdrop under it instead, so a label on glass set dark was drawn
   black over a light backdrop, and a label could disagree with its glass.
+  Glass whose size changes its look (past 64pt it keeps the system's) now
+  tells its content, labels included, at once.
 
 ## 1.0.3
 

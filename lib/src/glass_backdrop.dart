@@ -411,8 +411,9 @@ class _GlassBrightnessState extends State<GlassBrightness>
     vsync: this,
     duration: const Duration(milliseconds: 300),
   );
-  // Reads the backdrop every 250ms while frames are being drawn.
-  late final FrameSampler _sampler;
+  // Reads the backdrop every 250ms while frames are being drawn; only off
+  // glass (on glass, the glass's look decides).
+  FrameSampler? _sampler;
   bool _shown = false;
   bool _sampling = false;
   Brightness _system = Brightness.light;
@@ -428,16 +429,16 @@ class _GlassBrightnessState extends State<GlassBrightness>
   };
 
   @override
-  void initState() {
-    super.initState();
-    _sampler = FrameSampler(interval: _interval, sample: _sample);
-  }
-
-  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _system = MediaQuery.platformBrightnessOf(context);
     _onDarkGlass = glassIsDarkOf(context);
+    if (_onDarkGlass == null) {
+      _sampler ??= FrameSampler(interval: _interval, sample: _sample);
+    } else {
+      _sampler?.dispose();
+      _sampler = null;
+    }
     _override = null;
     _show(animate: _shown);
     _shown = true;
@@ -499,7 +500,7 @@ class _GlassBrightnessState extends State<GlassBrightness>
 
   @override
   void dispose() {
-    _sampler.dispose();
+    _sampler?.dispose();
     _dark.dispose();
     super.dispose();
   }
