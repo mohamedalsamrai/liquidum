@@ -94,12 +94,15 @@ class _HomePageState extends State<HomePage> {
           final EdgeInsets pad = MediaQuery.paddingOf(context);
           return Stack(
             children: <Widget>[
-              // A photo for the light, another for the dark.
+              // A photo for the light, another for the dark: the backdrop
+              // the cards share their reads of.
               Positioned.fill(
-                child: Photo(
-                  CupertinoTheme.brightnessOf(context) == Brightness.dark
-                      ? 'milky_way'
-                      : 'sunset',
+                child: GlassBackdrop(
+                  child: Photo(
+                    CupertinoTheme.brightnessOf(context) == Brightness.dark
+                        ? 'milky_way'
+                        : 'sunset',
+                  ),
                 ),
               ),
               ListView(
