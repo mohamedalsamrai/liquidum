@@ -1565,7 +1565,7 @@ class _BackButton extends StatelessWidget {
       items: history,
       sourceContent: Center(
         child: CustomPaint(
-          size: const Size(16.33, 23),
+          size: _BarScope.of(context).chevron,
           painter: _GlyphPainter(
             _chevron,
             dark ? const Color(0xFFFFFFFF) : const Color(0xFF000000),

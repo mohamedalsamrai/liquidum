@@ -231,6 +231,7 @@ void main() {
         actions: <GlassBarItem>[
           GlassBarItem(icon: CupertinoIcons.add, onPressed: () {}),
         ],
+        toolbar: <GlassBarItem>[GlassBarItem(label: 'Done', onPressed: () {})],
         child: ListView(
           children: <Widget>[
             for (var i = 0; i < 40; i++)
@@ -262,6 +263,11 @@ void main() {
       (GlassVibrantLabel l) => l.label == 'Edit',
     );
     expect(edit.style.fontSize, 21);
+    expect(
+      label((GlassVibrantLabel l) => l.label == 'Done').style.fontSize,
+      21,
+      reason: 'a toolbar item, as a navigation bar item',
+    );
     final GlassVibrantLabel add = label(
       (GlassVibrantLabel l) => l.icon == CupertinoIcons.add,
     );
@@ -269,6 +275,26 @@ void main() {
     expect(add.iconBox, closeTo(23.33 * 21 / 17, 1e-9));
     expect(
       MediaQuery.textScalerOf(tester.element(find.byWidget(edit))),
+      TextScaler.noScaling,
+    );
+  });
+
+  testWidgets('at the largest text sizes the search field stops growing as '
+      "the bars' items do", (WidgetTester tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 40 / 17;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pump(
+      tester,
+      GlassPage(
+        title: 'Search',
+        onSearchChanged: (String _) {},
+        child: const SizedBox.expand(),
+      ),
+    );
+    final Finder field = find.byType(CupertinoTextField);
+    expect(tester.widget<CupertinoTextField>(field).style!.fontSize, 21);
+    expect(
+      MediaQuery.textScalerOf(tester.element(field)),
       TextScaler.noScaling,
     );
   });

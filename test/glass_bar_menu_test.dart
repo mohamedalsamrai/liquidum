@@ -103,6 +103,47 @@ void main() {
     expect(find.text('First'), findsOneWidget);
   });
 
+  testWidgets('at a large text size the back menu grows out of the chevron '
+      'the button shows', (WidgetTester tester) async {
+    phone(tester);
+    // Accessibility extra large: iOS's body text at 40pt for 17pt.
+    tester.platformDispatcher.textScaleFactorTestValue = 40 / 17;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final GlobalKey<NavigatorState> navigator = GlobalKey<NavigatorState>();
+    Widget page(String title, {bool back = true}) => Builder(
+      builder: (BuildContext context) => GlassPage(
+        title: title,
+        onBack: back ? () => Navigator.pop(context) : null,
+        child: const SizedBox.expand(),
+      ),
+    );
+    await tester.pumpWidget(
+      CupertinoApp(navigatorKey: navigator, home: page('First', back: false)),
+    );
+    navigator.currentState!.push(
+      CupertinoPageRoute<void>(builder: (_) => page('Second')),
+    );
+    await tester.pumpAndSettle();
+    // UIKit's bar symbols stop growing at extra extra large: 21/17.
+    const Size chevron = Size(16.33 * 21 / 17, 23 * 21 / 17);
+    final TestGesture finger = await tester.startGesture(
+      tester.getCenter(find.bySemanticsLabel('Back').last),
+    );
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pump(const Duration(milliseconds: 16));
+    final Iterable<Size> sources = tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((CustomPaint p) => p.size)
+        .where((Size s) => (s.height - 23).abs() < 6 && s.width < 25);
+    expect(sources, isNotEmpty);
+    for (final Size s in sources) {
+      expect(s.width, closeTo(chevron.width, 1e-6));
+      expect(s.height, closeTo(chevron.height, 1e-6));
+    }
+    await finger.up();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('lifting in place after the long press chooses that row', (
     WidgetTester tester,
   ) async {
