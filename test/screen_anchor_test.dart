@@ -1,0 +1,411 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:liquidum/src/glass_backdrop.dart';
+import 'package:liquidum/src/screen_anchor.dart';
+
+void main() {
+  testWidgets('a pass in a list item is drawn where the item is in each frame '
+      'the list scrolls, without painting again', (WidgetTester tester) async {
+    final log = _Log();
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ListView(
+          controller: controller,
+          children: <Widget>[
+            const SizedBox(height: 200),
+            // A layer of its own between the item's and the pass's, kept as
+            // the item moves.
+            ClipRect(child: SizedBox(height: 40, child: _Pass(log))),
+            const SizedBox(height: 2000),
+          ],
+        ),
+      ),
+    );
+    final RenderBox pass = tester.renderObject(find.byType(_Pass));
+    expect(log.paints, 1);
+    expect(log.drawnAt, _pixels(tester, const Offset(0, 200)));
+
+    controller.jumpTo(120);
+    await tester.pump();
+    // The item is moved, not painted: its pass is placed again, and drawn
+    // there in the same frame.
+    expect(log.paints, 1);
+    expect(pass.localToGlobal(Offset.zero), const Offset(0, 80));
+    expect(log.drawnAt, _pixels(tester, const Offset(0, 80)));
+
+    controller.jumpTo(0);
+    await tester.pump();
+    expect(log.paints, 1);
+    expect(log.drawnAt, _pixels(tester, const Offset(0, 200)));
+  });
+
+  testWidgets('a pass behind a repaint boundary follows a transform above it '
+      'in the same frame', (WidgetTester tester) async {
+    final log = _Log();
+    Widget build(double scale) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: Center(
+        child: Transform.scale(
+          scale: scale,
+          child: RepaintBoundary(
+            child: SizedBox(width: 100, height: 40, child: _Pass(log)),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(build(1));
+    final RenderBox pass = tester.renderObject(find.byType(_Pass));
+    expect(pass.localToGlobal(Offset.zero), const Offset(350, 280));
+    expect(log.drawnAt, _pixels(tester, const Offset(350, 280)));
+
+    await tester.pumpWidget(build(2));
+    expect(log.paints, 1);
+    expect(pass.localToGlobal(Offset.zero), const Offset(300, 260));
+    expect(log.drawnAt, _pixels(tester, const Offset(300, 260)));
+    // Scaled too: 100 points across are 200 on screen.
+    final Matrix4 toScreen = log.drawn.last;
+    expect(
+      MatrixUtils.transformPoint(toScreen, const Offset(100, 0)) - log.drawnAt,
+      _pixels(tester, const Offset(200, 0)),
+    );
+  });
+
+  testWidgets('frost drawn by a backdrop follows its glass in each frame the '
+      'list it is in scrolls, and is not drawn while the glass is not', (
+    WidgetTester tester,
+  ) async {
+    final log = _Log();
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    Widget build({required bool hidden}) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: Stack(
+        children: <Widget>[
+          const Positioned.fill(
+            child: GlassBackdrop(child: ColoredBox(color: Color(0xFF808080))),
+          ),
+          Positioned.fill(
+            // Unclipped: glass a list clips reads its own.
+            child: ListView(
+              controller: controller,
+              clipBehavior: Clip.none,
+              children: <Widget>[
+                const SizedBox(height: 200),
+                Offstage(
+                  offstage: hidden,
+                  child: SizedBox(height: 40, child: _Pass(log, frost: true)),
+                ),
+                const SizedBox(height: 2000),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpWidget(build(hidden: false));
+    expect(log.slot, isNotNull, reason: 'the glass shares the backdrop');
+    expect(log.frostFrames, 1);
+    expect(_slotOffset(log.slot!), const Offset(0, 200));
+    expect(log.frostAt, _pixels(tester, const Offset(0, 200)));
+
+    controller.jumpTo(150);
+    await tester.pump();
+    expect(log.paints, 1);
+    expect(log.frostFrames, 2);
+    expect(_slotOffset(log.slot!), const Offset(0, 50));
+    expect(log.frostAt, _pixels(tester, const Offset(0, 50)));
+    expect(log.drawnAt, _pixels(tester, const Offset(0, 50)));
+
+    await tester.pumpWidget(build(hidden: true));
+    expect(log.frostFrames, 2);
+  });
+
+  testWidgets('a pass that did not move is kept as drawn in frames that '
+      'change something else', (WidgetTester tester) async {
+    final log = _Log();
+    final color = ValueNotifier<Color>(const Color(0xFF000000));
+    addTearDown(color.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Column(
+          children: <Widget>[
+            RepaintBoundary(
+              child: SizedBox(width: 100, height: 40, child: _Pass(log)),
+            ),
+            RepaintBoundary(
+              child: ValueListenableBuilder<Color>(
+                valueListenable: color,
+                builder: (BuildContext context, Color value, Widget? child) =>
+                    SizedBox(
+                      width: 100,
+                      height: 40,
+                      child: ColoredBox(color: value),
+                    ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final int frames = log.anchorFrames;
+    final int drawn = log.drawn.length;
+
+    color.value = const Color(0xFFFFFFFF);
+    await tester.pump();
+    expect(log.anchorFrames, frames);
+    expect(log.drawn.length, drawn);
+  });
+
+  testWidgets('a pass under a CompositedTransformFollower is drawn where '
+      'its leader moved, in the same frame', (WidgetTester tester) async {
+    final log = _Log();
+    final link = LayerLink();
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          children: <Widget>[
+            ListView(
+              controller: controller,
+              children: <Widget>[
+                const SizedBox(height: 200),
+                CompositedTransformTarget(
+                  link: link,
+                  child: const SizedBox(height: 40),
+                ),
+                const SizedBox(height: 2000),
+              ],
+            ),
+            CompositedTransformFollower(
+              link: link,
+              showWhenUnlinked: false,
+              // A layer of its own between the follower's and the pass's,
+              // kept as the follower moves.
+              child: RepaintBoundary(
+                child: SizedBox(width: 100, height: 40, child: _Pass(log)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(log.drawnAt, _pixels(tester, const Offset(0, 200)));
+
+    controller.jumpTo(120);
+    await tester.pump();
+    expect(log.paints, 1);
+    expect(log.drawnAt, _pixels(tester, const Offset(0, 80)));
+  });
+}
+
+// [logical], in the screen's physical pixels.
+Offset _pixels(WidgetTester tester, Offset logical) =>
+    logical * tester.view.devicePixelRatio;
+
+// Where [slot] draws its children, in its parent's coordinates.
+Offset _slotOffset(ScreenSlotLayer slot) {
+  final Matrix4 m = Matrix4.identity();
+  slot.applyTransform(null, m);
+  return MatrixUtils.getAsTranslation(m)!;
+}
+
+class _Log {
+  int paints = 0;
+
+  /// How many frames drew the pass's anchor (kept frames don't).
+  int anchorFrames = 0;
+
+  /// The placements its pass was drawn with, frame by frame: from the
+  /// pass's coordinates to the screen's pixels.
+  final List<Matrix4> drawn = <Matrix4>[];
+
+  /// The pass's origin on screen (pixels), as last drawn.
+  Offset get drawnAt => MatrixUtils.transformPoint(drawn.last, Offset.zero);
+
+  /// The placements its frost was drawn with.
+  final List<Matrix4> frost = <Matrix4>[];
+
+  /// The frost's origin on screen (pixels), as last drawn.
+  Offset get frostAt => MatrixUtils.transformPoint(frost.last, Offset.zero);
+
+  ScreenSlotLayer? slot;
+
+  /// How many frames drew the frost.
+  int frostFrames = 0;
+}
+
+// Stands in for glass (which draws through shader filters, not available in
+// tests). As glass's, its pass is a layer under a clip under its anchor,
+// placed for where it is on screen; with [frost], the backdrop under it
+// draws a second one, its frost.
+class _Pass extends LeafRenderObjectWidget {
+  const _Pass(this.log, {this.frost = false});
+
+  final _Log log;
+  final bool frost;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderPass(log, frost: frost);
+}
+
+class _RenderPass extends RenderBox {
+  _RenderPass(this.log, {required this.frost});
+
+  final _Log log;
+  final bool frost;
+  final LayerHandle<_CountedAnchor> _anchor = LayerHandle<_CountedAnchor>();
+  final LayerHandle<ClipRectLayer> _clip = LayerHandle<ClipRectLayer>();
+  final LayerHandle<_Placed> _pass = LayerHandle<_Placed>();
+  final LayerHandle<ScreenSlotLayer> _slot = LayerHandle<ScreenSlotLayer>();
+  final LayerHandle<ClipRectLayer> _slotClip = LayerHandle<ClipRectLayer>();
+  final LayerHandle<_Placed> _frost = LayerHandle<_Placed>();
+
+  @override
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
+
+  @override
+  bool get alwaysNeedsCompositing => true;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    log.paints++;
+    final _Placed pass = _pass.layer ??= _Placed(log.drawn.add);
+    final _Placed frostPass = _frost.layer ??= _Placed(log.frost.add);
+    void place(Matrix4 toScreen) {
+      pass.at = toScreen;
+      frostPass.at = toScreen;
+    }
+
+    final double ratio = RendererBinding
+        .instance
+        .renderViews
+        .first
+        .configuration
+        .devicePixelRatio;
+    final Matrix4 toScreen = Matrix4.diagonal3Values(ratio, ratio, 1)
+      ..multiply(getTransformTo(null));
+    place(toScreen);
+    final ScreenAnchorLayer anchor = (_anchor.layer ??= _CountedAnchor(log))
+      ..origin = offset
+      ..onPlace = place
+      ..placedFor(toScreen);
+    context.pushLayer(anchor, (PaintingContext context, Offset offset) {
+      _clip.layer = context.pushClipRect(true, offset, offset & size, (
+        PaintingContext context,
+        Offset offset,
+      ) {
+        context.pushLayer(pass, (PaintingContext context, Offset offset) {
+          context.canvas.drawRect(offset & size, Paint());
+        }, offset);
+      }, oldLayer: _clip.layer);
+    }, offset);
+    if (!frost) {
+      return;
+    }
+    final GlassShare? share = glassShareFor(
+      this,
+      MatrixUtils.transformRect(getTransformTo(null), Offset.zero & size),
+    );
+    if (share == null) {
+      return;
+    }
+    final ScreenSlotLayer slot = (_slot.layer ??= ScreenSlotLayer())
+      ..anchor = anchor;
+    if (!slot.hasChildren) {
+      final ClipRectLayer clip = _slotClip.layer ??= ClipRectLayer(
+        clipRect: Offset.zero & size,
+      );
+      slot
+        ..append(_Frames(log))
+        ..append(clip);
+      clip.append(frostPass);
+    }
+    if (!identical(slot.parent, share.frosts)) {
+      slot.remove();
+      share.frosts.append(slot);
+    }
+    log.slot = slot;
+  }
+
+  @override
+  void dispose() {
+    _slot.layer?.remove();
+    _slot.layer = null;
+    _slotClip.layer = null;
+    _frost.layer = null;
+    _pass.layer = null;
+    _clip.layer = null;
+    _anchor.layer = null;
+    super.dispose();
+  }
+}
+
+// A pass's layer, as a shader filter's: it draws (as engine layers do) what
+// it was last placed with, and keeps its engine layer while that is
+// unchanged.
+class _Placed extends ContainerLayer {
+  _Placed(this.onDrawn);
+
+  final void Function(Matrix4 at) onDrawn;
+
+  Matrix4 _at = Matrix4.identity();
+  set at(Matrix4 value) {
+    if (value != _at) {
+      _at = value;
+      markNeedsAddToScene();
+    }
+  }
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    onDrawn(_at);
+    final ui.EngineLayer? old = engineLayer;
+    engineLayer = builder.pushOffset(
+      0,
+      0,
+      oldLayer: old is ui.OffsetEngineLayer ? old : null,
+    );
+    addChildrenToScene(builder);
+    builder.pop();
+  }
+}
+
+// Counts the frames the slot draws in.
+class _Frames extends ContainerLayer {
+  _Frames(this.log);
+
+  final _Log log;
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    log.frostFrames++;
+    super.addToScene(builder);
+  }
+}
+
+// An anchor that counts the frames it is drawn in.
+class _CountedAnchor extends ScreenAnchorLayer {
+  _CountedAnchor(this.log);
+
+  final _Log log;
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    log.anchorFrames++;
+    super.addToScene(builder);
+  }
+}

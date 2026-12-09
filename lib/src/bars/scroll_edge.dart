@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import '../screen_anchor.dart';
 import '../shader_program.dart';
 
 /// UIKit's scroll-edge effect (iOS 26's soft edge) over the content under a
@@ -71,6 +72,8 @@ class _RenderScrollEdge extends RenderBox {
   ScrollEdgeEffect _config;
   double _dpr = 1;
   ui.FragmentShader? _shader;
+  final LayerHandle<ScreenAnchorLayer> _anchor =
+      LayerHandle<ScreenAnchorLayer>();
   final LayerHandle<ClipRectLayer> _clip = LayerHandle<ClipRectLayer>();
   final LayerHandle<BackdropFilterLayer> _filter =
       LayerHandle<BackdropFilterLayer>();
@@ -99,6 +102,7 @@ class _RenderScrollEdge extends RenderBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     if (!_showing) {
+      _anchor.layer = null;
       _clip.layer = null;
       _filter.layer = null;
       return;
@@ -112,26 +116,16 @@ class _RenderScrollEdge extends RenderBox {
         }
       });
     }
-    if (program == null || !ui.ImageFilter.isShaderFilterSupported) {
+    if (program == null || !ShaderProgram.filtersSupported) {
+      _anchor.layer = null;
       _clip.layer = null;
       _filter.layer = null;
       _paintPlain(context.canvas, offset);
       return;
     }
     final ui.FragmentShader shader = _shader ??= program.fragmentShader();
-    // The edge line in capture pixels (the screen's).
-    final Matrix4 toRoot = getTransformTo(null);
-    final Offset line = MatrixUtils.transformPoint(toRoot, Offset(0, c.edge));
-    final double scale = MatrixUtils.transformRect(
-      toRoot,
-      const Rect.fromLTWH(0, 0, 0, 1),
-    ).height;
-    final double k = _dpr * scale;
     shader
-      ..setFloat(2, line.dy * _dpr)
       ..setFloat(3, c.barAbove ? 1 : -1)
-      ..setFloat(4, ScrollEdgeEffect.sigma * k)
-      ..setFloat(5, ScrollEdgeEffect.blurSigma * k)
       ..setFloat(6, c.blur)
       ..setFloat(7, c.black)
       ..setFloat(8, c.wash)
@@ -140,19 +134,42 @@ class _RenderScrollEdge extends RenderBox {
       ..setFloat(11, c.washColor.g)
       ..setFloat(12, c.washColor.b)
       ..setFloat(13, 1);
-    _clip.layer = context.pushClipRect(true, offset, Offset.zero & size, (
-      PaintingContext context,
-      Offset offset,
-    ) {
-      final BackdropFilterLayer layer =
-          (_filter.layer ??= BackdropFilterLayer())
-            ..filter = ui.ImageFilter.shader(shader);
-      context.pushLayer(
-        layer,
-        (PaintingContext context, Offset offset) {},
-        offset,
-      );
-    }, oldLayer: _clip.layer);
+    final BackdropFilterLayer filter = _filter.layer ??= BackdropFilterLayer();
+    // The edge line in capture pixels (the screen's), where it is as each
+    // frame is composited (see ScreenAnchorLayer).
+    final double edge = c.edge;
+    void place(Matrix4 toScreen) {
+      final Offset line = MatrixUtils.transformPoint(toScreen, Offset(0, edge));
+      final double k = MatrixUtils.transformRect(
+        toScreen,
+        const Rect.fromLTWH(0, 0, 0, 1),
+      ).height;
+      shader
+        ..setFloat(2, line.dy)
+        ..setFloat(4, ScrollEdgeEffect.sigma * k)
+        ..setFloat(5, ScrollEdgeEffect.blurSigma * k);
+      filter.filter = ShaderProgram.filter(shader);
+    }
+
+    final Matrix4 toScreen = Matrix4.diagonal3Values(_dpr, _dpr, 1)
+      ..multiply(getTransformTo(null));
+    place(toScreen);
+    final ScreenAnchorLayer anchor = (_anchor.layer ??= ScreenAnchorLayer())
+      ..origin = offset
+      ..onPlace = place
+      ..placedFor(toScreen);
+    context.pushLayer(anchor, (PaintingContext context, Offset offset) {
+      _clip.layer = context.pushClipRect(true, offset, Offset.zero & size, (
+        PaintingContext context,
+        Offset offset,
+      ) {
+        context.pushLayer(
+          filter,
+          (PaintingContext context, Offset offset) {},
+          offset,
+        );
+      }, oldLayer: _clip.layer);
+    }, offset);
   }
 
   // Where shader filters are not supported: the dim or the wash as a
@@ -187,6 +204,7 @@ class _RenderScrollEdge extends RenderBox {
 
   @override
   void dispose() {
+    _anchor.layer = null;
     _clip.layer = null;
     _filter.layer = null;
     _shader?.dispose();

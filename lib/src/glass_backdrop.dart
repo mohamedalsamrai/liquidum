@@ -75,8 +75,10 @@ class GlassShare {
 /// sibling of the backdrop, or within one, as in a [Stack]): it sees the
 /// backdrop and the frost of all such glass, but not other glass (glass
 /// does not see glass, as in UIKit). Glass inside the backdrop, or
-/// elsewhere (where content may be drawn between the backdrop and it), and
-/// glass over glass drawn before it, reads its own.
+/// elsewhere (where content may be drawn between the backdrop and it),
+/// glass clipped or following a leader on its way to the backdrop's side
+/// (in a list's viewport, under a [CompositedTransformFollower]), and glass
+/// over glass drawn before it, reads its own.
 GlassShare? glassShareFor(RenderObject glass, Rect rect) {
   final GlassBackdropState? backdrop = glassBackdropUnder(rect);
   if (backdrop == null || backdrop._holds(glass)) {
@@ -89,11 +91,20 @@ GlassShare? glassShareFor(RenderObject glass, Rect rect) {
     return null;
   }
   var within = false;
+  RenderObject child = glass;
   for (RenderObject? o = glass.parent; o != null; o = o.parent) {
     if (identical(o, beside)) {
       within = true;
       break;
     }
+    // Its frost, drawn by the backdrop, would be neither clipped as the
+    // glass is (cut off at a list's edge, say) nor where a follower puts
+    // the glass, which it learns only as the frame is composited.
+    if (o is RenderFollowerLayer ||
+        o.describeApproximatePaintClip(child) != null) {
+      return null;
+    }
+    child = o;
   }
   // Its frost is drawn in the backdrop's coordinates: only moved, not
   // turned or scaled from them.

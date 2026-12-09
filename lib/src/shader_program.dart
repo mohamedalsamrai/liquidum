@@ -9,6 +9,21 @@ class ShaderProgram {
   /// File name under `shaders/`, like `field.frag`.
   final String name;
 
+  /// Whether shader image filters can be drawn: on Impeller, or where a
+  /// test stands in for them with [debugFilter].
+  static bool get filtersSupported =>
+      debugFilter != null || ui.ImageFilter.isShaderFilterSupported;
+
+  /// An image filter of [shader], as of its uniforms now.
+  static ui.ImageFilter filter(ui.FragmentShader shader) =>
+      debugFilter?.call(shader) ?? ui.ImageFilter.shader(shader);
+
+  /// Stands in for `ImageFilter.shader` where it isn't supported, as under
+  /// `flutter test`, so that the shader passes take the path they take on
+  /// Impeller.
+  @visibleForTesting
+  static ui.ImageFilter Function(ui.FragmentShader shader)? debugFilter;
+
   ui.FragmentProgram? _program;
   Future<void>? _loading;
 

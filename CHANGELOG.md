@@ -25,6 +25,21 @@
   builds that threw and the glass stopped drawing, along with its content,
   until the app restarted. A `GlassBackdrop` that is leaving the tree is no
   longer under any glass.
+* Fix: glass in a scrolling list, or on a page sliding in or out, now moves
+  with it ([#15](https://github.com/mohamedalsamrai/liquidum/issues/15)).
+  Glass told its shaders where it was on screen only as it painted, and
+  lists and page transitions move what they hold without painting it again.
+  So the glass stayed where it had been, showing only where that overlapped
+  where it now was, or not at all: the glass of cards in a `ListView`,
+  switch and slider thumbs, the segmented control's selection after
+  scrolling it away and back, and the back button during a push. Glass is
+  now placed again in each frame it moves, without painting what is on it
+  again.
+* Fix: the frost of glass beside a `GlassBackdrop` is no longer drawn past
+  the edge of a list that clips the glass. Glass that a list clips, or that
+  a `CompositedTransformFollower` places, now reads the screen itself
+  instead of sharing the backdrop's read, so its frost is clipped and
+  placed with it.
 
 ## 1.0.3
 

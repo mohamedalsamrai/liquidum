@@ -257,8 +257,11 @@ class _GlassPasses {
   _GlassUniforms? _glassPass;
   _GlassUniforms? _frostPass;
 
+  final LayerHandle<ScreenAnchorLayer> _anchor =
+      LayerHandle<ScreenAnchorLayer>();
   final LayerHandle<ClipRectLayer> _frostClip = LayerHandle<ClipRectLayer>();
-  final LayerHandle<OffsetLayer> _frostSlot = LayerHandle<OffsetLayer>();
+  final LayerHandle<ScreenSlotLayer> _frostSlot =
+      LayerHandle<ScreenSlotLayer>();
   final LayerHandle<ClipRectLayer> _slotClip = LayerHandle<ClipRectLayer>();
   final LayerHandle<ClipPathLayer> _plainClip = LayerHandle<ClipPathLayer>();
   final LayerHandle<BackdropFilterLayer> _frostHeavy =
@@ -293,6 +296,7 @@ class _GlassPasses {
   }
 
   void clear() {
+    _anchor.layer = null;
     _frostClip.layer = null;
     _removeSlot();
     _plainClip.layer = null;
@@ -393,7 +397,7 @@ class _GlassPasses {
       );
     }
     bounds = bounds.shift(offset);
-    if (!ui.ImageFilter.isShaderFilterSupported) {
+    if (!ShaderProgram.filtersSupported) {
       _paintPlain(context, offset, shapes, bounds, appearance);
       return const <_RenderGlassLabel>{};
     }
@@ -405,14 +409,6 @@ class _GlassPasses {
       program.fragmentShader(),
     );
 
-    // The capture's pixels: physical pixels of the pass the backdrop is
-    // captured from.
-    final Matrix4 toRoot = owner.getTransformTo(null);
-    final double k =
-        devicePixelRatio *
-        (MatrixUtils.transformPoint(toRoot, const Offset(1, 0)) -
-                MatrixUtils.transformPoint(toRoot, Offset.zero))
-            .distance;
     double small = double.infinity;
     double large = 0;
     double amount = 0;
@@ -440,32 +436,15 @@ class _GlassPasses {
         pressed = i;
       }
     }
-    (double, double, double, double) glow = (0, 0, 0, 0);
-    if (pressed >= 0) {
-      final _GlassShape shape = shapes[pressed];
-      final _GlassPress press = shape.press!;
-      final Offset? center = press.glowCenter;
-      if (center != null && press.glowAlpha > 0) {
-        final Matrix4 toPixels = toRoot.clone()..multiply(shape.toShape!);
-        final Offset c = MatrixUtils.transformPoint(toPixels, center);
-        final double scale = MatrixUtils.transformRect(
-          toPixels,
-          const Rect.fromLTWH(0, 0, 1, 1),
-        ).longestSide;
-        final double r = devicePixelRatio * scale * press.glowSize / 2;
-        final double sigma = devicePixelRatio * scale * press.glowSigma;
-        final double peak = 1 - math.exp(-r * r / (2 * sigma * sigma));
-        final double variance = r * r / (2 * peak);
-        glow = (
-          c.dx * devicePixelRatio,
-          c.dy * devicePixelRatio,
-          1 / (2 * variance),
-          press.glowAlpha * peak,
-        );
-      }
-    }
-
-    void set(_GlassUniforms u, double pass) {
+    // A pass's uniforms, for the glass placed by toScreen (k capture pixels
+    // to a point), and the press's glow there.
+    void set(
+      _GlassUniforms u,
+      double pass,
+      Matrix4 toScreen,
+      double k,
+      (double, double, double, double) glow,
+    ) {
       u
         // UIKit's SDF elements' gradient ovalization: 0.5 for regular glass
         // over 64pt, and for all of a group whose largest glass is (none at
@@ -517,13 +496,8 @@ class _GlassPasses {
       if (arrow == null) {
         u.arrow.set(0, 0, 0, 0);
       } else {
-        final Offset tip = MatrixUtils.transformPoint(toRoot, arrow.tip);
-        u.arrow.set(
-          tip.dx * devicePixelRatio,
-          tip.dy * devicePixelRatio,
-          arrow.direction.dx,
-          arrow.direction.dy,
-        );
+        final Offset tip = MatrixUtils.transformPoint(toScreen, arrow.tip);
+        u.arrow.set(tip.dx, tip.dy, arrow.direction.dx, arrow.direction.dy);
       }
       for (var i = 0; i < maxShapes; i++) {
         if (i >= shapes.length) {
@@ -540,12 +514,12 @@ class _GlassPasses {
           m?.offset ?? 0,
           m?.opacity ?? 0,
         );
-        final Rect global = MatrixUtils.transformRect(toRoot, shape.rect);
+        final Rect global = MatrixUtils.transformRect(toScreen, shape.rect);
         u.shapes[i].set(
-          global.center.dx * devicePixelRatio,
-          global.center.dy * devicePixelRatio,
-          global.width / 2 * devicePixelRatio,
-          global.height / 2 * devicePixelRatio,
+          global.center.dx,
+          global.center.dy,
+          global.width / 2,
+          global.height / 2,
         );
         u.info[i].set(
           shape.radius * k,
@@ -556,9 +530,6 @@ class _GlassPasses {
         u.setTint(i, GlassTint(shape.tint, darkAppearance: appearance.isDark));
       }
     }
-
-    set(frostPass, 1);
-    set(glassPass, 0);
 
     // The labels on the glass: the glass pass draws them over the glass, as
     // each one's own pass would through what is under it.
@@ -584,6 +555,13 @@ class _GlassPasses {
     final ui.Image atlas = _labelAtlas(masks);
     glassPass.shader.setImageSampler(1, atlas);
     frostPass.shader.setImageSampler(1, atlas);
+    // Each label's glyph box, and the way from its coordinates to the
+    // owner's: put together with the owner's to the screen before the box
+    // is taken, so that turns that cancel out leave it as it was.
+    final labelBoxes = <(Matrix4, Rect)>[
+      for (final _RenderGlassLabel label in labels)
+        (label.getTransformTo(owner), label._bounds),
+    ];
     for (var i = 0; i < maxLabels; i++) {
       if (i >= labels.length) {
         glassPass.labelBoxes[i].set(0, 0, 0, 0);
@@ -591,16 +569,8 @@ class _GlassPasses {
         glassPass.labelColors[i].set(0, 0, 0, 0);
         continue;
       }
-      final _RenderGlassLabel label = labels[i];
-      final Rect box = label._screenBox;
       final Rect inAtlas = _atlasBoxes[i];
-      final (double, double, double, double) color = label._vibrantColor;
-      glassPass.labelBoxes[i].set(
-        box.left * devicePixelRatio,
-        box.top * devicePixelRatio,
-        box.width * devicePixelRatio,
-        box.height * devicePixelRatio,
-      );
+      final (double, double, double, double) color = labels[i]._vibrantColor;
       glassPass.labelMasks[i].set(
         inAtlas.left / atlas.width,
         inAtlas.top / atlas.height,
@@ -609,49 +579,94 @@ class _GlassPasses {
       );
       glassPass.labelColors[i].set(color.$1, color.$2, color.$3, color.$4);
     }
-    glassPass.frost.set(
-      optics.frostDepth,
-      optics.lightSigma,
-      optics.frostRamp,
-      labels.length.toDouble(),
-    );
 
     // The frost, into the backdrop: a heavy blur over the glass's bounds,
     // and the shader's light one over it, putting the backdrop back outside
     // the glass's frost, both from the backdrop as it was.
-    final double sigma = optics.heavySigma * amount * k / devicePixelRatio;
+    final Matrix4 toRoot = owner.getTransformTo(null);
     final GlassShare? share = _shareFor(
       owner,
       MatrixUtils.transformRect(toRoot, bounds.shift(-offset)),
     );
     final BackdropKey frostKey = share?.frostKey ?? _frostCapture;
     final BackdropFilterLayer heavy =
-        (_frostHeavy.layer ??= BackdropFilterLayer())
-          ..filter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma)
-          ..backdropKey = frostKey;
+        (_frostHeavy.layer ??= BackdropFilterLayer())..backdropKey = frostKey;
     final BackdropFilterLayer light =
-        (_frostLight.layer ??= BackdropFilterLayer())
-          ..filter = ui.ImageFilter.shader(frostPass.shader)
-          ..backdropKey = frostKey;
+        (_frostLight.layer ??= BackdropFilterLayer())..backdropKey = frostKey;
+    final BackdropFilterLayer glass =
+        (_glassLayer.layer ??= BackdropFilterLayer())
+          ..backdropKey = share?.glassKey;
+
+    // Where the glass is, for the passes: in the capture's pixels, the
+    // physical pixels of the pass the backdrop is captured from. Placed as
+    // it paints, and again by its anchor wherever its layers are composited
+    // without it painting again (in a list that scrolls, on a page that
+    // slides in).
+    void place(Matrix4 toScreen) {
+      final double k =
+          (MatrixUtils.transformPoint(toScreen, const Offset(1, 0)) -
+                  MatrixUtils.transformPoint(toScreen, Offset.zero))
+              .distance;
+      (double, double, double, double) glow = (0, 0, 0, 0);
+      if (pressed >= 0) {
+        final _GlassShape shape = shapes[pressed];
+        final _GlassPress press = shape.press!;
+        final Offset? center = press.glowCenter;
+        if (center != null && press.glowAlpha > 0) {
+          final Matrix4 toPixels = toScreen.clone()..multiply(shape.toShape!);
+          final Offset c = MatrixUtils.transformPoint(toPixels, center);
+          final double scale = MatrixUtils.transformRect(
+            toPixels,
+            const Rect.fromLTWH(0, 0, 1, 1),
+          ).longestSide;
+          final double r = scale * press.glowSize / 2;
+          final double sigma = scale * press.glowSigma;
+          final double peak = 1 - math.exp(-r * r / (2 * sigma * sigma));
+          final double variance = r * r / (2 * peak);
+          glow = (c.dx, c.dy, 1 / (2 * variance), press.glowAlpha * peak);
+        }
+      }
+      set(frostPass, 1, toScreen, k, glow);
+      set(glassPass, 0, toScreen, k, glow);
+      for (var i = 0; i < labelBoxes.length; i++) {
+        final (Matrix4 toOwner, Rect glyphs) = labelBoxes[i];
+        final Rect box = MatrixUtils.transformRect(
+          toScreen.clone()..multiply(toOwner),
+          glyphs,
+        );
+        glassPass.labelBoxes[i].set(box.left, box.top, box.width, box.height);
+      }
+      glassPass.frost.set(
+        optics.frostDepth,
+        optics.lightSigma,
+        optics.frostRamp,
+        labels.length.toDouble(),
+      );
+      final double sigma = optics.heavySigma * amount * k / devicePixelRatio;
+      heavy.filter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma);
+      light.filter = ShaderProgram.filter(frostPass.shader);
+      glass.filter = ShaderProgram.filter(glassPass.shader);
+    }
+
+    final Matrix4 toScreen = Matrix4.diagonal3Values(
+      devicePixelRatio,
+      devicePixelRatio,
+      1,
+    )..multiply(toRoot);
+    place(toScreen);
+    final ScreenAnchorLayer anchor = (_anchor.layer ??= ScreenAnchorLayer())
+      ..origin = offset
+      ..onPlace = place
+      ..placedFor(toScreen);
+
     if (share == null) {
       _removeSlot();
-      _frostClip.layer = context.pushClipRect(true, Offset.zero, bounds, (
-        PaintingContext context,
-        Offset _,
-      ) {
-        context
-          ..pushLayer(heavy, _paintNothing, Offset.zero)
-          ..pushLayer(light, _paintNothing, Offset.zero);
-      }, oldLayer: _frostClip.layer);
     } else {
       // Drawn by the backdrop, with the frost of the other glass over it,
-      // before any of the glass: in the backdrop's coordinates (an offset;
-      // a transform layer there keeps the engine from sharing the reads).
-      _frostClip.layer = null;
-      final OffsetLayer slot = _frostSlot.layer ??= OffsetLayer();
-      slot.offset = MatrixUtils.getAsTranslation(
-        owner.getTransformTo(share.host),
-      )!;
+      // before any of the glass: in the backdrop's coordinates, moved to
+      // where the glass is as each frame is composited.
+      final ScreenSlotLayer slot = (_frostSlot.layer ??= ScreenSlotLayer())
+        ..anchor = anchor;
       final ClipRectLayer clip = _slotClip.layer ??= ClipRectLayer();
       clip
         ..clipRect = bounds.shift(-offset)
@@ -673,21 +688,31 @@ class _GlassPasses {
       }
     }
 
-    // The glass, over its frost, and its shadow around it: from the read
-    // the glass over the backdrop shares, when it does.
-    _glassClip.layer = context.pushClipRect(
-      true,
-      Offset.zero,
-      bounds.inflate(isClear ? 2 : _GlassOptics.shadowReach + 2),
-      (PaintingContext context, Offset _) {
-        final BackdropFilterLayer layer =
-            (_glassLayer.layer ??= BackdropFilterLayer())
-              ..filter = ui.ImageFilter.shader(glassPass.shader)
-              ..backdropKey = share?.glassKey;
-        context.pushLayer(layer, _paintNothing, Offset.zero);
-      },
-      oldLayer: _glassClip.layer,
-    );
+    // Then the glass, over its frost, and its shadow around it: from the
+    // read the glass over the backdrop shares, when it does.
+    context.pushLayer(anchor, (PaintingContext context, Offset _) {
+      if (share == null) {
+        _frostClip.layer = context.pushClipRect(true, Offset.zero, bounds, (
+          PaintingContext context,
+          Offset _,
+        ) {
+          context
+            ..pushLayer(heavy, _paintNothing, Offset.zero)
+            ..pushLayer(light, _paintNothing, Offset.zero);
+        }, oldLayer: _frostClip.layer);
+      } else {
+        _frostClip.layer = null;
+      }
+      _glassClip.layer = context.pushClipRect(
+        true,
+        Offset.zero,
+        bounds.inflate(isClear ? 2 : _GlassOptics.shadowReach + 2),
+        (PaintingContext context, Offset _) {
+          context.pushLayer(glass, _paintNothing, Offset.zero);
+        },
+        oldLayer: _glassClip.layer,
+      );
+    }, Offset.zero);
     return labels.toSet();
   }
 
@@ -699,6 +724,7 @@ class _GlassPasses {
     Rect bounds,
     GlassAppearance appearance,
   ) {
+    _anchor.layer = null;
     _frostClip.layer = null;
     _frostLight.layer = null;
     _glassClip.layer = null;
