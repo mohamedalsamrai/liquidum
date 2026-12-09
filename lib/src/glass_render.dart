@@ -189,6 +189,7 @@ class _GlassShape {
     this.material,
     this.labels = const <_RenderGlassLabel>[],
     this.arrow,
+    this.box,
   });
 
   final Rect rect;
@@ -215,7 +216,41 @@ class _GlassShape {
 
   /// A popover's arrow (the first shape's only).
   final _GlassArrow? arrow;
+
+  /// The glass this shape is, when not the painting render object itself:
+  /// a group's, which can move within the group without the group painting
+  /// again (in a list that scrolls inside it). [rect] is its box, through
+  /// [toShape].
+  final RenderBox? box;
+
+  /// This shape, its glass now at [to] in the painting render object.
+  _GlassShape _movedTo(Matrix4 to) {
+    final Rect moved = MatrixUtils.transformRect(to, Offset.zero & box!.size);
+    final double scale = rect.height > 0 ? moved.height / rect.height : 1;
+    return _GlassShape(
+      rect: moved,
+      radius: radius * scale,
+      bottomRadius: bottomRadius == null ? null : bottomRadius! * scale,
+      height: height,
+      amount: amount,
+      joins: joins,
+      tint: tint,
+      press: press,
+      toShape: to,
+      material: material,
+      labels: labels,
+      arrow: arrow,
+      box: box,
+    );
+  }
 }
+
+/// Called each time glass places its shapes and the labels it draws, with
+/// the render object painting them and their boxes on screen (physical
+/// pixels). For tests.
+@visibleForTesting
+void Function(RenderObject owner, List<Rect> shapes, List<Rect> labels)?
+debugOnGlassPlaced;
 
 /// A popover's arrow on its glass: its tip (in the shape's coordinates, as
 /// its rect) and the unit direction from the shape out to it.
@@ -293,6 +328,61 @@ class _GlassPasses {
       }
     }
     return glassShareFor(owner, rect);
+  }
+
+  // The transforms to [owner] from the glass of each of [shapes] that is
+  // not [owner] itself (a group's) and from each of [labels]: where they lie
+  // within it now. Null if one is no longer under it.
+  static List<Matrix4>? _within(
+    RenderObject owner,
+    List<_GlassShape> shapes,
+    List<_RenderGlassLabel> labels,
+  ) {
+    final within = <Matrix4>[];
+    for (final _GlassShape shape in shapes) {
+      final RenderBox? box = shape.box;
+      if (box != null) {
+        final Matrix4? to = _toOwner(box, owner);
+        if (to == null) {
+          return null;
+        }
+        within.add(to);
+      }
+    }
+    for (final _RenderGlassLabel label in labels) {
+      final Matrix4? to = _toOwner(label, owner);
+      if (to == null) {
+        return null;
+      }
+      within.add(to);
+    }
+    return within;
+  }
+
+  // [object]'s transform to [owner]; null if it is no longer under it.
+  static Matrix4? _toOwner(RenderObject object, RenderObject owner) {
+    if (!object.attached) {
+      return null;
+    }
+    RenderObject? o = object.parent;
+    while (!identical(o, owner)) {
+      if (o == null) {
+        return null;
+      }
+      o = o.parent;
+    }
+    return object.getTransformTo(owner);
+  }
+
+  // Has [owner] paint again, from the next frame.
+  static void _repaintNextFrame(RenderObject owner) {
+    SchedulerBinding.instance
+      ..addPostFrameCallback((_) {
+        if (owner.attached) {
+          owner.markNeedsPaint();
+        }
+      })
+      ..ensureVisualUpdate();
   }
 
   void clear() {
@@ -386,19 +476,24 @@ class _GlassPasses {
       clear();
       return const <_RenderGlassLabel>{};
     }
-    Rect bounds = shapes.first.rect;
-    for (final _GlassShape shape in shapes.skip(1)) {
-      bounds = bounds.expandToInclude(shape.rect);
-    }
     final _GlassArrow? arrow = shapes.first.arrow;
-    if (arrow != null) {
-      bounds = bounds.expandToInclude(
-        Rect.fromCircle(center: arrow.tip, radius: _GlassOptics.arrowReach),
-      );
+    // The box [shapes] are drawn in, a popover's arrow's reach included.
+    Rect boundsOf(List<_GlassShape> shapes) {
+      Rect bounds = shapes.first.rect;
+      for (final _GlassShape shape in shapes.skip(1)) {
+        bounds = bounds.expandToInclude(shape.rect);
+      }
+      if (arrow != null) {
+        bounds = bounds.expandToInclude(
+          Rect.fromCircle(center: arrow.tip, radius: _GlassOptics.arrowReach),
+        );
+      }
+      return bounds.shift(offset);
     }
-    bounds = bounds.shift(offset);
+
+    final Rect bounds = boundsOf(shapes);
     if (!ShaderProgram.filtersSupported) {
-      _paintPlain(context, offset, shapes, bounds, appearance);
+      _paintPlain(context, offset, owner, shapes, bounds, appearance);
       return const <_RenderGlassLabel>{};
     }
     _plainClip.layer = null;
@@ -436,6 +531,10 @@ class _GlassPasses {
         pressed = i;
       }
     }
+    // The shapes as they are placed: where they were as they painted, or
+    // where they have moved within the owner since.
+    var placedShapes = shapes;
+
     // A pass's uniforms, for the glass placed by toScreen (k capture pixels
     // to a point), and the press's glow there.
     void set(
@@ -506,7 +605,7 @@ class _GlassPasses {
           u.materials[i].set(0, 0, 0, 0);
           continue;
         }
-        final _GlassShape shape = shapes[i];
+        final _GlassShape shape = placedShapes[i];
         final _GlassMaterial? m = shape.material;
         u.materials[i].set(
           m?.gain ?? 0,
@@ -562,6 +661,7 @@ class _GlassPasses {
       for (final _RenderGlassLabel label in labels)
         (label.getTransformTo(owner), label._bounds),
     ];
+    var placedLabels = labelBoxes;
     for (var i = 0; i < maxLabels; i++) {
       if (i >= labels.length) {
         glassPass.labelBoxes[i].set(0, 0, 0, 0);
@@ -609,7 +709,7 @@ class _GlassPasses {
               .distance;
       (double, double, double, double) glow = (0, 0, 0, 0);
       if (pressed >= 0) {
-        final _GlassShape shape = shapes[pressed];
+        final _GlassShape shape = placedShapes[pressed];
         final _GlassPress press = shape.press!;
         final Offset? center = press.glowCenter;
         if (center != null && press.glowAlpha > 0) {
@@ -628,8 +728,8 @@ class _GlassPasses {
       }
       set(frostPass, 1, toScreen, k, glow);
       set(glassPass, 0, toScreen, k, glow);
-      for (var i = 0; i < labelBoxes.length; i++) {
-        final (Matrix4 toOwner, Rect glyphs) = labelBoxes[i];
+      for (var i = 0; i < placedLabels.length; i++) {
+        final (Matrix4 toOwner, Rect glyphs) = placedLabels[i];
         final Rect box = MatrixUtils.transformRect(
           toScreen.clone()..multiply(toOwner),
           glyphs,
@@ -646,6 +746,44 @@ class _GlassPasses {
       heavy.filter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma);
       light.filter = ShaderProgram.filter(frostPass.shader);
       glass.filter = ShaderProgram.filter(glassPass.shader);
+      debugOnGlassPlaced?.call(
+        owner,
+        <Rect>[
+          for (final _GlassShape shape in placedShapes)
+            MatrixUtils.transformRect(toScreen, shape.rect),
+        ],
+        <Rect>[
+          for (final (Matrix4 toOwner, Rect glyphs) in placedLabels)
+            MatrixUtils.transformRect(
+              toScreen.clone()..multiply(toOwner),
+              glyphs,
+            ),
+        ],
+      );
+    }
+
+    // The glass's own clip, its shadow's reach around its shapes.
+    Rect glassClip(Rect bounds) =>
+        bounds.inflate(isClear ? 2 : _GlassOptics.shadowReach + 2);
+
+    // Moves the shapes and labels that moved within the owner without it
+    // painting (a group's glass, as a list inside the group scrolls) to
+    // where [within] has them, and the clips around them, before they are
+    // placed again.
+    void move(List<Matrix4> within) {
+      var i = 0;
+      placedShapes = <_GlassShape>[
+        for (final _GlassShape shape in shapes)
+          shape.box == null ? shape : shape._movedTo(within[i++]),
+      ];
+      placedLabels = <(Matrix4, Rect)>[
+        for (final (Matrix4 _, Rect glyphs) in labelBoxes)
+          (within[i++], glyphs),
+      ];
+      final Rect moved = boundsOf(placedShapes);
+      _frostClip.layer?.clipRect = moved;
+      _glassClip.layer?.clipRect = glassClip(moved);
+      _slotClip.layer?.clipRect = moved.shift(-offset);
     }
 
     final Matrix4 toScreen = Matrix4.diagonal3Values(
@@ -654,10 +792,23 @@ class _GlassPasses {
       1,
     )..multiply(toRoot);
     place(toScreen);
+    final bool moves =
+        labels.isNotEmpty || shapes.any((_GlassShape s) => s.box != null);
     final ScreenAnchorLayer anchor = (_anchor.layer ??= ScreenAnchorLayer())
       ..origin = offset
       ..onPlace = place
-      ..placedFor(toScreen);
+      ..within = moves ? (() => _within(owner, shapes, labels)) : null
+      ..onMoveWithin = move
+      ..placedFor(
+        toScreen,
+        within: moves
+            ? <Matrix4>[
+                for (final _GlassShape shape in shapes)
+                  if (shape.box != null) shape.toShape!,
+                for (final (Matrix4 toOwner, Rect _) in labelBoxes) toOwner,
+              ]
+            : null,
+      );
 
     if (share == null) {
       _removeSlot();
@@ -706,7 +857,7 @@ class _GlassPasses {
       _glassClip.layer = context.pushClipRect(
         true,
         Offset.zero,
-        bounds.inflate(isClear ? 2 : _GlassOptics.shadowReach + 2),
+        glassClip(bounds),
         (PaintingContext context, Offset _) {
           context.pushLayer(glass, _paintNothing, Offset.zero);
         },
@@ -720,11 +871,43 @@ class _GlassPasses {
   void _paintPlain(
     PaintingContext context,
     Offset offset,
+    RenderObject owner,
     List<_GlassShape> shapes,
     Rect bounds,
     GlassAppearance appearance,
   ) {
-    _anchor.layer = null;
+    // Drawn in the owner's coordinates, it moves with the owner. Shapes that
+    // move within it (a group's glass, in a list that scrolls inside the
+    // group) have it paint again, a frame late.
+    if (shapes.any((_GlassShape s) => s.box != null)) {
+      final ScreenAnchorLayer anchor = (_anchor.layer ??= ScreenAnchorLayer())
+        ..origin = offset
+        ..onPlace = null
+        ..within = (() => _within(owner, shapes, const <_RenderGlassLabel>[]))
+        ..onMoveWithin = ((_) => _repaintNextFrame(owner))
+        ..placedFor(
+          null,
+          within: <Matrix4>[
+            for (final _GlassShape shape in shapes)
+              if (shape.box != null) shape.toShape!,
+          ],
+        );
+      context.pushLayer(anchor, (PaintingContext context, Offset _) {
+        _paintPlainShapes(context, offset, shapes, bounds, appearance);
+      }, Offset.zero);
+    } else {
+      _anchor.layer = null;
+      _paintPlainShapes(context, offset, shapes, bounds, appearance);
+    }
+  }
+
+  void _paintPlainShapes(
+    PaintingContext context,
+    Offset offset,
+    List<_GlassShape> shapes,
+    Rect bounds,
+    GlassAppearance appearance,
+  ) {
     _frostClip.layer = null;
     _frostLight.layer = null;
     _glassClip.layer = null;
@@ -1062,22 +1245,8 @@ class _RenderGlass extends RenderProxyBox {
         label._setHosted(hosted.contains(label));
       }
     } else {
+      // The group draws its glass, where it is as each frame is composited.
       _passes.clear();
-      // A move the group did not paint (one within a repaint boundary of
-      // its own): the group paints it next frame.
-      final _RenderGlassGroup? group = hub.group;
-      if (group != null && group.attached) {
-        final Rect? painted = group._painted[this];
-        final Rect now = MatrixUtils.transformRect(
-          getTransformTo(group),
-          Offset.zero & size,
-        );
-        if (painted != now) {
-          SchedulerBinding.instance
-            ..addPostFrameCallback((_) => hub.changed())
-            ..ensureVisualUpdate();
-        }
-      }
     }
     super.paint(context, offset);
   }
@@ -1102,9 +1271,6 @@ class _RenderGlassGroup extends RenderProxyBox {
   /// it as a glass group of its own, which does not follow the backdrop).
   final GlassAppearance clearAppearance;
   final List<_GlassPasses> _passes = <_GlassPasses>[];
-
-  /// The box of each glass where the group last painted it.
-  final Map<_RenderGlass, Rect> _painted = <_RenderGlass, Rect>{};
 
   double get spacing => _spacing;
   double _spacing;
@@ -1169,7 +1335,6 @@ class _RenderGlassGroup extends RenderProxyBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    _painted.clear();
     final regular = <_GlassShape>[];
     final clear = <_GlassShape>[];
     for (final _RenderGlass glass in hub.members) {
@@ -1181,7 +1346,6 @@ class _RenderGlassGroup extends RenderProxyBox {
         toGroup,
         Offset.zero & glass.size,
       );
-      _painted[glass] = rect;
       final double amount = glass.amount;
       if (amount <= 0) {
         continue;
@@ -1203,6 +1367,7 @@ class _RenderGlassGroup extends RenderProxyBox {
           toShape: toGroup,
           material: glass.material,
           labels: glass._labels.toList(),
+          box: glass,
         ),
       );
     }

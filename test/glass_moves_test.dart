@@ -6,7 +6,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquidum/liquidum.dart';
 import 'package:liquidum/src/bars/scroll_edge.dart';
-import 'package:liquidum/src/glass.dart' show GlassVibrantLabel;
+import 'package:liquidum/src/glass.dart'
+    show GlassVibrantLabel, debugOnGlassPlaced;
 import 'package:liquidum/src/screen_anchor.dart';
 import 'package:liquidum/src/shader_program.dart';
 
@@ -243,6 +244,198 @@ void main() {
     expect(tester.layers.whereType<ScreenSlotLayer>(), isNotEmpty);
   });
 
+  testWidgets('glass in a group, in a list that scrolls inside the group, is '
+      'placed where it is, with its labels and clips', (
+    WidgetTester tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    final placed = <(List<Rect>, List<Rect>)>[];
+    debugOnGlassPlaced =
+        (RenderObject _, List<Rect> shapes, List<Rect> labels) =>
+            placed.add((shapes, labels));
+    addTearDown(() => debugOnGlassPlaced = null);
+    // Four buttons, wider than the list, all built: the scroll only moves
+    // them, and one pass draws them.
+    await _pumpWithShaders(
+      tester,
+      CupertinoApp(
+        home: Center(
+          child: GlassGroup(
+            child: SizedBox(
+              width: 300,
+              height: 60,
+              child: ListView(
+                controller: controller,
+                scrollDirection: Axis.horizontal,
+                children: <Widget>[
+                  for (var i = 0; i < 4; i++)
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: GlassButton(label: 'Item $i', onPressed: () {}),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    // The group draws the labels from the frame after it first paints.
+    await tester.pump();
+    await tester.pump();
+    final double ratio = tester.view.devicePixelRatio;
+    // The glass the list holds, in its cache too.
+    List<Rect> members() {
+      final Finder glass = find.byType(Glass, skipOffstage: false);
+      return <Rect>[
+        for (var i = 0; i < glass.evaluate().length; i++)
+          _scaled(tester.getRect(glass.at(i)), ratio),
+      ];
+    }
+
+    final ScreenAnchorLayer anchor = _anchors(tester).single;
+    final (List<Rect> shapes, List<Rect> labels) = placed.last;
+    expect(shapes, unorderedEquals(members()));
+    expect(shapes, hasLength(4));
+    expect(
+      labels,
+      hasLength(shapes.length),
+      reason: 'the group draws their labels',
+    );
+    final int made = created.length;
+
+    controller.jumpTo(100);
+    await tester.pump();
+    final Offset moved = Offset(-100 * ratio, 0);
+    final (List<Rect> shapesNow, List<Rect> labelsNow) = placed.last;
+    expect(shapesNow, unorderedEquals(members()));
+    expect(shapesNow, <Rect>[for (final Rect r in shapes) r.shift(moved)]);
+    expect(labelsNow, <Rect>[for (final Rect r in labels) r.shift(moved)]);
+    for (final BackdropFilterLayer layer in _filters(anchor)) {
+      if (created.contains(layer.filter)) {
+        expect(
+          created.indexOf(layer.filter!),
+          greaterThanOrEqualTo(made),
+          reason: 'its shader filters are made again for the new places',
+        );
+      }
+    }
+    // Its clips, around where its glass is now.
+    final Matrix4 toScreen = anchor.debugPlacedFor!.clone()
+      ..translateByDouble(-anchor.origin.dx, -anchor.origin.dy, 0, 1);
+    final clips = <Rect>[
+      for (Layer? l = anchor.firstChild; l != null; l = l.nextSibling)
+        if (l is ClipRectLayer)
+          MatrixUtils.transformRect(toScreen, l.clipRect!),
+    ];
+    expect(clips, isNotEmpty);
+    for (final Rect clip in clips) {
+      for (final Rect shape in shapesNow) {
+        expect(_covers(clip, shape), isTrue, reason: '$clip covers $shape');
+      }
+    }
+
+    // Still, it is kept as it was drawn.
+    final int settled = created.length;
+    final int placings = placed.length;
+    await tester.pump();
+    expect(created, hasLength(settled));
+    expect(placed, hasLength(placings));
+  });
+
+  testWidgets('labels a glass draws, in a list that scrolls inside it, are '
+      'placed where they are', (WidgetTester tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    final placed = <List<Rect>>[];
+    debugOnGlassPlaced =
+        (RenderObject _, List<Rect> shapes, List<Rect> labels) =>
+            placed.add(labels);
+    addTearDown(() => debugOnGlassPlaced = null);
+    await _pumpWithShaders(
+      tester,
+      CupertinoApp(
+        home: Center(
+          child: SizedBox(
+            width: 300,
+            height: 60,
+            child: Glass(
+              child: ListView(
+                controller: controller,
+                scrollDirection: Axis.horizontal,
+                children: <Widget>[
+                  for (var i = 0; i < 4; i++)
+                    SizedBox(
+                      width: 120,
+                      child: Center(
+                        child: GlassVibrantLabel(
+                          label: 'Label $i',
+                          style: const TextStyle(fontSize: 17),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    // The glass draws the labels from the frame after it first paints.
+    await tester.pump();
+    await tester.pump();
+    final List<Rect> labels = placed.last;
+    expect(labels, hasLength(4), reason: 'the glass draws its labels');
+
+    controller.jumpTo(100);
+    await tester.pump();
+    final Offset moved = Offset(-100 * tester.view.devicePixelRatio, 0);
+    expect(placed.last, <Rect>[for (final Rect r in labels) r.shift(moved)]);
+  });
+
+  testWidgets('without shader filters, glass in a group in a list that '
+      'scrolls inside the group is painted again where it is', (
+    WidgetTester tester,
+  ) async {
+    ShaderProgram.debugFilter = null;
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await _pumpWithShaders(
+      tester,
+      CupertinoApp(
+        home: Center(
+          child: GlassGroup(
+            child: SizedBox(
+              width: 300,
+              height: 60,
+              child: ListView(
+                controller: controller,
+                scrollDirection: Axis.horizontal,
+                children: <Widget>[
+                  for (var i = 0; i < 6; i++)
+                    const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: Glass(child: SizedBox(width: 60)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    Rect frost() =>
+        tester.layers.whereType<ClipPathLayer>().single.clipPath!.getBounds();
+    final Rect before = frost();
+
+    controller.jumpTo(100);
+    await tester.pump();
+    await tester.pump();
+    expect(frost(), before.shift(const Offset(-100, 0)));
+  });
+
   testWidgets('glass behind a repaint boundary follows a transform above it', (
     WidgetTester tester,
   ) async {
@@ -307,6 +500,21 @@ List<BackdropFilterLayer> _filters(ContainerLayer layer) {
   }
   return found;
 }
+
+// [r] in pixels, [ratio] to a point.
+Rect _scaled(Rect r, double ratio) => Rect.fromLTRB(
+  r.left * ratio,
+  r.top * ratio,
+  r.right * ratio,
+  r.bottom * ratio,
+);
+
+// Whether [outer] covers [inner], to a thousandth of a pixel.
+bool _covers(Rect outer, Rect inner) =>
+    outer.left <= inner.left + 1e-3 &&
+    outer.top <= inner.top + 1e-3 &&
+    outer.right >= inner.right - 1e-3 &&
+    outer.bottom >= inner.bottom - 1e-3;
 
 // Where [slot] draws its children, in its parent's coordinates.
 Offset _slotOffset(ScreenSlotLayer slot) {

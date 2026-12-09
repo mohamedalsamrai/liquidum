@@ -47,6 +47,14 @@
   the tab bar stayed dark over a white page, and glass on the page turned
   dark or light as it scrolled, after what lay at that place on the hidden
   page.
+* Fix: a `GlassGroup` now draws its glass where it is when the glass moves
+  inside the group, as in a list that scrolls inside it
+  ([#17](https://github.com/mohamedalsamrai/liquidum/issues/17)). It drew
+  each glass, and the labels on it, where they were when the group last
+  painted: a scroll that brought no new glass into the list left the glass
+  behind its content, and a row of `GlassButton`s stood still, labels and
+  all. Labels that a lone glass draws now move with a list that scrolls
+  inside it too.
 
 ## 1.0.3
 
