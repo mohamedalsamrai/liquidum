@@ -4,8 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liquidum_example/showcase/plan.dart';
 
 void main() {
-  Future<void> pumpPlan(WidgetTester tester, DateTime today) async {
-    tester.view.physicalSize = const Size(1320, 2868);
+  Future<void> pumpPlan(
+    WidgetTester tester,
+    DateTime today, {
+    double width = 440,
+  }) async {
+    tester.view.physicalSize = Size(width * 3, 2868);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(CupertinoApp(home: PlanPage(today: today)));
@@ -44,5 +48,34 @@ void main() {
       await pumpPlan(tester, today);
       expect(find.text(chip), findsOne, reason: '$today');
     }
+  });
+
+  testWidgets('the trip card grows to its text at the largest text sizes, '
+      'and is 230pt otherwise', (WidgetTester tester) async {
+    Rect card() => tester.getRect(
+      find
+          .ancestor(
+            of: find.text('Northern Lights'),
+            matching: find.byType(Stack),
+          )
+          .first,
+    );
+    await pumpPlan(tester, DateTime(2026, 12, 9));
+    expect(card().height, 230);
+
+    // Accessibility extra large: iOS's body text at 40pt for 17pt. On a
+    // wider screen: the test font's square glyphs make the date pickers'
+    // dates far wider than SF does, too wide for a phone's rows.
+    tester.platformDispatcher.textScaleFactorTestValue = 40 / 17;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pumpPlan(tester, DateTime(2026, 12, 9), width: 640);
+    final Rect title = tester.getRect(find.text('Northern Lights'));
+    expect(card().height, greaterThan(230));
+    // The whole title on the card, under its chip.
+    expect(
+      title.top,
+      greaterThan(tester.getRect(find.text('In 65 days')).bottom),
+    );
+    expect(title.bottom, lessThanOrEqualTo(card().bottom));
   });
 }
