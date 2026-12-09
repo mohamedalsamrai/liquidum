@@ -246,7 +246,7 @@ class _Featured extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          Text(
+                          WholeWords(
                             place.name,
                             style: TextStyle(
                               fontSize: 22,
@@ -340,7 +340,7 @@ class _PlaceTile extends StatelessWidget {
         const SizedBox(height: 8),
         Padding(
           padding: const EdgeInsets.only(left: 4),
-          child: Text(
+          child: WholeWords(
             place.name,
             style: TextStyle(
               fontSize: 17,

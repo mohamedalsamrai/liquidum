@@ -70,4 +70,36 @@ void main() {
       0.15,
     );
   });
+
+  testWidgets('at the largest text sizes a card title is whole', (
+    WidgetTester tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 40 / 17;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pumpHome(tester);
+    final Finder speakers = find.text('Speakers');
+    await tester.ensureVisible(speakers);
+    await tester.pumpAndSettle();
+    expect(fitsWhole(tester, speakers, 'Speakers'), isTrue);
+  });
+}
+
+// Whether [word], drawn as [finder]'s text draws it, fits the text's width:
+// broken inside it otherwise.
+bool fitsWhole(WidgetTester tester, Finder finder, String word) {
+  final Text text = tester.widget<Text>(finder);
+  final painter = TextPainter(
+    text: TextSpan(
+      text: word,
+      style: DefaultTextStyle.of(
+        tester.element(finder),
+      ).style.merge(text.style),
+    ),
+    textDirection: TextDirection.ltr,
+    textScaler:
+        text.textScaler ?? MediaQuery.textScalerOf(tester.element(finder)),
+  )..layout();
+  final bool fits = painter.width <= tester.getSize(finder).width + 0.5;
+  painter.dispose();
+  return fits;
 }
