@@ -400,6 +400,24 @@ void main() {
       expect(value, 'Three');
     });
 
+    testWidgets("a segment's frame for screen readers is the segment", (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        app(control(width: 300, onValueChanged: (String v) {})),
+      );
+      final Size size = tester.getSize(
+        find.byType(GlassSegmentedControl<String>),
+      );
+      for (final String label in <String>['One', 'Two', 'Three']) {
+        final Rect rect = tester.getSemantics(find.text(label)).rect;
+        expect(rect.width, moreOrLessEquals(size.width / 3), reason: label);
+        expect(rect.height, moreOrLessEquals(size.height), reason: label);
+      }
+      handle.dispose();
+    });
+
     testWidgets('ignores touches when disabled, and has selection semantics', (
       WidgetTester tester,
     ) async {

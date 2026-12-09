@@ -24,7 +24,7 @@ enum GlassButtonSize {
 ///
 /// ```dart
 /// GlassButton(label: 'Done', onPressed: save)
-/// GlassButton(icon: CupertinoIcons.add, onPressed: add)
+/// GlassButton(icon: CupertinoIcons.add, semanticLabel: 'Add', onPressed: add)
 /// GlassButton(label: 'Buy', prominent: true, onPressed: buy)
 /// GlassButton(icon: CupertinoIcons.ellipsis, menu: [
 ///   GlassMenuItem(label: 'Share', onPressed: share),
@@ -66,6 +66,7 @@ class GlassButton extends StatelessWidget {
     this.menu,
     this.label,
     this.icon,
+    this.semanticLabel,
     this.prominent = false,
     this.style = GlassStyle.regular,
     this.tint,
@@ -84,6 +85,11 @@ class GlassButton extends StatelessWidget {
 
   /// Shown before the label (as UIKit's image), or alone in a circle.
   final IconData? icon;
+
+  /// What screen readers call the button, in place of [label]. A button
+  /// with only an [icon] has no text of its own: without this, VoiceOver
+  /// and TalkBack announce it as a button with no name.
+  final String? semanticLabel;
 
   /// UIKit's prominent glass: filled with [tint], with a white label.
   final bool prominent;
@@ -259,7 +265,7 @@ class GlassButton extends StatelessWidget {
     if (items != null) {
       return Semantics(
         button: true,
-        label: label,
+        label: semanticLabel ?? label,
         child: GlassMenuAnchor(
           items: () => items,
           sourceContent: Builder(
@@ -304,7 +310,7 @@ class GlassButton extends StatelessWidget {
     return Semantics(
       button: true,
       enabled: _enabled,
-      label: label,
+      label: semanticLabel ?? label,
       child: GestureDetector(
         onTap: onPressed,
         behavior: HitTestBehavior.opaque,

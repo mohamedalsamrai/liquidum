@@ -75,6 +75,7 @@ class _StudioPageState extends State<StudioPage> {
                               icon: _more
                                   ? CupertinoIcons.xmark
                                   : CupertinoIcons.ellipsis,
+                              semanticLabel: _more ? 'Close' : 'More',
                               onPressed: () => setState(() => _more = !_more),
                             ),
                             for (final IconData icon in const <IconData>[
@@ -144,7 +145,11 @@ class _StudioPageState extends State<StudioPage> {
                     runSpacing: 12,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: <Widget>[
-                      GlassButton(icon: CupertinoIcons.add, onPressed: tap),
+                      GlassButton(
+                        icon: CupertinoIcons.add,
+                        semanticLabel: 'Add',
+                        onPressed: tap,
+                      ),
                       // A touch opens the menu out of the button.
                       GlassButton(
                         label: 'Share',
@@ -171,12 +176,14 @@ class _StudioPageState extends State<StudioPage> {
                         icon: _liked
                             ? CupertinoIcons.heart_fill
                             : CupertinoIcons.heart,
+                        semanticLabel: _liked ? 'Liked' : 'Like',
                         prominent: true,
                         tint: CupertinoColors.systemPink,
                         onPressed: () => setState(() => _liked = !_liked),
                       ),
                       GlassButton(
                         icon: CupertinoIcons.star_fill,
+                        semanticLabel: 'Favorite',
                         style: GlassStyle.clear,
                         onPressed: tap,
                       ),

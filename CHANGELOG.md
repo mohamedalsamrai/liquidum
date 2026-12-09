@@ -55,6 +55,20 @@
   behind its content, and a row of `GlassButton`s stood still, labels and
   all. Labels that a lone glass draws now move with a list that scrolls
   inside it too.
+* New: `GlassButton.semanticLabel` names a button for screen readers in
+  place of its label. A button with only an icon had no name, so VoiceOver
+  and TalkBack announced it as an unnamed button
+  ([#24](https://github.com/mohamedalsamrai/liquidum/issues/24)).
+* Fix: screen readers find what a `GlassTabBar` shows, once. The
+  minimized bar's circle was there under the selected tab's name while the
+  bar showed its tabs, so the selected tab was read twice; the tabs stayed
+  while the bar was collapsed into the circle; and the search tab stayed
+  while it was opened into its field. The search tab, the field's close
+  button and each segment of a `GlassSegmentedControl` are now framed as the
+  glass a finger taps, not as their icon or label. The opened search field
+  is where it is drawn, for screen readers and its text: it stayed where the
+  search circle had been, off the screen
+  ([#24](https://github.com/mohamedalsamrai/liquidum/issues/24)).
 
 ## 1.0.3
 

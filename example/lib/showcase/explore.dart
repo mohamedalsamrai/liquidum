@@ -177,6 +177,7 @@ class _Featured extends StatelessWidget {
             right: 14,
             child: GlassButton(
               icon: saved ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+              semanticLabel: saved ? 'Saved' : 'Save',
               style: GlassStyle.clear,
               onPressed: onSave,
             ),
@@ -559,6 +560,7 @@ class _BookingSheetState extends State<BookingSheet> {
                   children: <Widget>[
                     GlassButton(
                       icon: CupertinoIcons.minus,
+                      semanticLabel: 'Fewer guests',
                       onPressed: _guests > 1
                           ? () => setState(() => _guests--)
                           : null,
@@ -577,6 +579,7 @@ class _BookingSheetState extends State<BookingSheet> {
                     ),
                     GlassButton(
                       icon: CupertinoIcons.add,
+                      semanticLabel: 'More guests',
                       onPressed: () => setState(() => _guests++),
                     ),
                   ],
