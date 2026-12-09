@@ -102,6 +102,12 @@
   and the platters morph from one page's to the other's, fixed on the
   screen while the page slides. Before, the pushed page's bars slid in and
   out with it, the back button from the screen's right edge.
+* Fix: the first glass loads every glass shader
+  ([#29](https://github.com/mohamedalsamrai/liquidum/issues/29)). Each
+  shader loaded only when glass first drew with it, and Impeller compiled
+  it then, holding up that frame: as a list first scrolled under a bar (the
+  scroll edge's shader), or as the first popover opened (its shadow's). Now
+  they all load, and compile, with the app's first glass.
 
 ## 1.0.3
 
