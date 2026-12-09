@@ -98,6 +98,65 @@ void main() {
     );
   });
 
+  testWidgets("at the largest text sizes the tab labels keep UIKit's 10pt, "
+      'and the badge grows to 16pt', (WidgetTester tester) async {
+    // Accessibility extra large: iOS's body text at 40pt for 17pt.
+    tester.platformDispatcher.textScaleFactorTestValue = 40 / 17;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(app());
+    final Finder home = find.text('Home').first;
+    expect(tester.widget<Text>(home).textScaler, TextScaler.noScaling);
+    expect(tester.getSize(home).height, lessThan(13));
+    final Finder badge = find.text('3').first;
+    expect(tester.widget<Text>(badge).style!.fontSize, 16);
+    expect(tester.widget<Text>(badge).textScaler, TextScaler.noScaling);
+    // Its capsule grows with it: UILabel's line for 16pt, plus 4.
+    expect(
+      tester
+          .getSize(
+            find.ancestor(of: badge, matching: find.byType(SizedBox)).first,
+          )
+          .height,
+      closeTo(4 + 16.33 * 16 / 12, 0.01),
+    );
+  });
+
+  testWidgets('at the largest text sizes the search tab\'s field stops '
+      "growing as the bars' items do", (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1320, 2868);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 40 / 17;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      CupertinoApp(
+        home: GlassTabScaffold(
+          tabs: <GlassTab>[
+            const GlassTab(
+              icon: CupertinoIcons.house,
+              label: 'Home',
+              page: Counter('home'),
+            ),
+            GlassTab.search(
+              controller: controller,
+              page: const Counter('search'),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.tap(find.bySemanticsLabel('Search'));
+    await tester.pumpAndSettle();
+    final Finder field = find.byType(CupertinoTextField);
+    expect(tester.widget<CupertinoTextField>(field).style!.fontSize, 21);
+    expect(
+      MediaQuery.textScalerOf(tester.element(field)),
+      TextScaler.noScaling,
+    );
+  });
+
   testWidgets('pushed pages stay in their tab; reselecting pops them', (
     WidgetTester tester,
   ) async {

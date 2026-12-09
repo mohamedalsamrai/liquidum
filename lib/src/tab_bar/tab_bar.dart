@@ -10,6 +10,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import '../dynamic_type.dart';
 import '../frame_sampler.dart';
 import '../glass_backdrop.dart';
 import '../shader_program.dart';
@@ -38,6 +39,9 @@ import 'tint.dart';
 ///
 /// In a right-to-left [Directionality], the first tab is on the right, as in
 /// UIKit.
+///
+/// As UIKit's, the tabs' labels keep their 10pt at every text size, and a
+/// badge's text grows only to 16pt.
 class GlassTabBar extends StatefulWidget {
   /// A bar of [items] with [selectedIndex] selected, that reports the tab
   /// chosen to [onSelected].
@@ -535,10 +539,11 @@ class _GlassTabBarState extends State<GlassTabBar>
     var widest = 0.0;
     final TextStyle label = TabContent.labelStyle(style, selected: true);
     for (final GlassTabItem item in items) {
+      // UIKit's tab labels keep their 10pt at every text size.
       final painter = TextPainter(
         text: TextSpan(text: item.label, style: label),
         textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
-        textScaler: MediaQuery.textScalerOf(context),
+        textScaler: TextScaler.noScaling,
         maxLines: 1,
       )..layout();
       widest = math.max(widest, painter.width);
@@ -779,6 +784,10 @@ class _SearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final double size = DynamicType.of(
+      DynamicType.barText,
+      MediaQuery.textScalerOf(context),
+    );
     // UIKit's label color, and its placeholder's: the secondary label's
     // color at about 76% over the glass (as its vibrancy comes out).
     final Color text = dark ? const Color(0xFFFFFFFF) : const Color(0xFF000000);
@@ -797,17 +806,20 @@ class _SearchField extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Expanded(
-          child: CupertinoTextField.borderless(
-            controller: controller,
-            focusNode: focusNode,
-            placeholder: placeholder,
-            padding: EdgeInsets.zero,
-            style: TextStyle(fontSize: 17, color: text),
-            placeholderStyle: TextStyle(fontSize: 17, color: secondary),
-            cursorColor: cursorColor,
-            textInputAction: TextInputAction.search,
-            onChanged: onChanged,
-            onSubmitted: onSubmitted,
+          // As the bars' items: up to UIKit's extra extra large size.
+          child: MediaQuery.withNoTextScaling(
+            child: CupertinoTextField.borderless(
+              controller: controller,
+              focusNode: focusNode,
+              placeholder: placeholder,
+              padding: EdgeInsets.zero,
+              style: TextStyle(fontSize: size, color: text),
+              placeholderStyle: TextStyle(fontSize: size, color: secondary),
+              cursorColor: cursorColor,
+              textInputAction: TextInputAction.search,
+              onChanged: onChanged,
+              onSubmitted: onSubmitted,
+            ),
           ),
         ),
         const SizedBox(width: 12),

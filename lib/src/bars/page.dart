@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import '../dynamic_type.dart';
 import '../frame_sampler.dart';
 import '../glass.dart';
 import '../glass_backdrop.dart';
@@ -66,6 +67,12 @@ part 'transition.dart';
 /// scroll position from the first vertical scroll view in [child]. A tap on
 /// the status bar scrolls that scroll view to its top, as UIKit's, when the
 /// page is in front: the one on screen, or one in a sheet over it.
+///
+/// At larger text sizes the bars grow as UIKit's do (measured on iOS 26.5),
+/// not as the app's text: the large title takes UIKit's size for it (52pt
+/// at accessibility extra large) and its row grows to fit it, and the
+/// items' labels, icons and the inline title stop growing at the extra
+/// extra large size.
 ///
 /// A search field takes the toolbar's place when any of [searchController],
 /// [onSearchChanged] or [onSearchSubmitted] is set (a page has a toolbar or
@@ -223,10 +230,66 @@ abstract final class _Bars {
   );
 }
 
+/// The bars' text and icon sizes at the app's text size, as UIKit's (see
+/// [DynamicType]): items' labels and the inline title grow as body text up
+/// to its extra extra large size and don't shrink, icons grow and shrink
+/// with it up to there. The bars are built without the app's text scaling
+/// and take their sizes from here.
+@immutable
+class _BarSizes {
+  /// At the default text size.
+  const _BarSizes.standard() : text = 17, icon = 1;
+
+  _BarSizes.of(TextScaler scaler)
+    : text = DynamicType.of(DynamicType.barText, scaler),
+      icon = DynamicType.of(DynamicType.barIcon, scaler);
+
+  /// Items' labels and the inline title (17pt at the default size).
+  final double text;
+
+  /// Icons, as a part of their size at the default.
+  final double icon;
+
+  TextStyle get item => _Bars.item.copyWith(fontSize: text);
+  TextStyle get prominentItem => _Bars.prominentItem.copyWith(fontSize: text);
+  TextStyle get title => _Bars.title.copyWith(fontSize: text);
+  double get iconSize => _Bars.iconSize * icon;
+  double get iconBox => _Bars.iconBox * icon;
+  Size get chevron => const Size(16.33, 23) * icon;
+  Size get cross => const Size(16.7, 16.7) * icon;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _BarSizes && other.text == text && other.icon == icon;
+
+  @override
+  int get hashCode => Object.hash(text, icon);
+}
+
+/// Gives the bars under it their [_BarSizes].
+class _BarScope extends InheritedWidget {
+  const _BarScope({required this.sizes, required super.child});
+
+  final _BarSizes sizes;
+
+  static _BarSizes of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_BarScope>()?.sizes ??
+      const _BarSizes.standard();
+
+  @override
+  bool updateShouldNotify(_BarScope oldWidget) => oldWidget.sizes != sizes;
+}
+
 class _GlassPageState extends State<GlassPage>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   // How far the content has scrolled under the navigation bar.
   final ValueNotifier<double> _offset = ValueNotifier<double>(0);
+
+  // The bars' sizes, the large title's, and its row's height (it grows with
+  // a large title at the largest text sizes), at the app's text size.
+  _BarSizes _sizes = const _BarSizes.standard();
+  double _largeSize = 34;
+  double _largeRow = _Bars.largeRow;
 
   // The scroll-edge effects: whether the top one shows (content under the
   // bar), and each one's look.
@@ -308,6 +371,16 @@ class _GlassPageState extends State<GlassPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final TextScaler scaler = MediaQuery.textScalerOf(context);
+    _sizes = _BarSizes.of(scaler);
+    _largeSize = DynamicType.of(DynamicType.largeTitle, scaler);
+    final double row =
+        _Bars.largeRow + DynamicType.of(DynamicType.largeTitleGrowth, scaler);
+    if (row != _largeRow) {
+      _largeRow = row;
+      // The title's row moved where its blur starts: as at a scroll.
+      _show(_blurOn, !widget.largeTitle || _offset.value >= _largeRow);
+    }
     final bool dark =
         MediaQuery.platformBrightnessOf(context) == Brightness.dark;
     if (!_started || dark != _systemDark) {
@@ -779,8 +852,8 @@ class _GlassPageState extends State<GlassPage>
         dimension: _Bars.platter,
         child: GlassVibrantLabel(
           glyph: _chevron,
-          glyphSize: const Size(16.33, 23),
-          style: _Bars.item,
+          glyphSize: _sizes.chevron,
+          style: _sizes.item,
           pressFade: _Bars.pressFade,
           strength: strength,
         ),
@@ -913,7 +986,7 @@ class _GlassPageState extends State<GlassPage>
     final double offset = m.pixels - m.minScrollExtent;
     _offset.value = offset;
     _show(_topShown, offset > 0.5);
-    _show(_blurOn, !widget.largeTitle || offset >= _Bars.largeRow);
+    _show(_blurOn, !widget.largeTitle || offset >= _largeRow);
     _show(_bottomShown, m.maxScrollExtent - m.pixels > 0.5);
   }
 
@@ -957,7 +1030,7 @@ class _GlassPageState extends State<GlassPage>
     final MediaQueryData media = MediaQuery.of(context);
     final double top = media.padding.top;
     final bool hasBottom = widget.toolbar.isNotEmpty || _hasSearch;
-    final double large = widget.largeTitle ? _Bars.largeRow : 0;
+    final double large = widget.largeTitle ? _largeRow : 0;
     final Color background =
         widget.backgroundColor ??
         CupertinoTheme.of(context).scaffoldBackgroundColor;
@@ -1072,7 +1145,9 @@ class _GlassPageState extends State<GlassPage>
               right: 0,
               top: top,
               height: _Bars.platter,
-              child: KeyedSubtree(key: _barKey, child: _navigationBar()),
+              child: MediaQuery.withNoTextScaling(
+                child: KeyedSubtree(key: _barKey, child: _navigationBar()),
+              ),
             ),
             // Between two pages, the page on top draws both pages'
             // platters morphing, fixed on the screen.
@@ -1082,7 +1157,9 @@ class _GlassPageState extends State<GlassPage>
                 right: 0,
                 top: top,
                 height: _Bars.platter,
-                child: _morphLayer(transition),
+                child: MediaQuery.withNoTextScaling(
+                  child: _morphLayer(transition),
+                ),
               ),
             if (widget.toolbar.isNotEmpty)
               Positioned(
@@ -1090,7 +1167,9 @@ class _GlassPageState extends State<GlassPage>
                 right: _Bars.toolSide,
                 top: barTop,
                 height: _Bars.toolHeight,
-                child: _toolbarBetween(_Toolbar(items: widget.toolbar)),
+                child: MediaQuery.withNoTextScaling(
+                  child: _toolbarBetween(_Toolbar(items: widget.toolbar)),
+                ),
               ),
             if (_hasSearch)
               Positioned(
@@ -1098,19 +1177,22 @@ class _GlassPageState extends State<GlassPage>
                 right: _Bars.toolSide,
                 top: barTop,
                 height: _Bars.toolHeight,
-                child: _SearchBar(
-                  controller: _search,
-                  focusNode: _searchFocus,
-                  placeholder: widget.searchPlaceholder,
-                  focused: _searching,
-                  onChanged: widget.onSearchChanged,
-                  onSubmitted: widget.onSearchSubmitted,
-                  onClose: _closeSearch,
+                child: MediaQuery.withNoTextScaling(
+                  child: _SearchBar(
+                    controller: _search,
+                    focusNode: _searchFocus,
+                    placeholder: widget.searchPlaceholder,
+                    focused: _searching,
+                    onChanged: widget.onSearchChanged,
+                    onSubmitted: widget.onSearchSubmitted,
+                    onClose: _closeSearch,
+                  ),
                 ),
               ),
           ],
         );
         // The status bar turns light over the effect's dark look, as UIKit's.
+        final Widget scoped = _BarScope(sizes: _sizes, child: page);
         return AnimatedBuilder(
           animation: Listenable.merge(<Listenable>[_topShown, _topLook]),
           builder: (BuildContext context, Widget? child) =>
@@ -1120,7 +1202,7 @@ class _GlassPageState extends State<GlassPage>
                     : SystemUiOverlayStyle.dark,
                 child: child!,
               ),
-          child: page,
+          child: scoped,
         );
       },
     );
@@ -1153,20 +1235,40 @@ class _GlassPageState extends State<GlassPage>
     });
   }
 
+  // Where Flutter puts the large title's baseline below its top at UIKit's
+  // default 34pt.
+  static final double _largeAscent = () {
+    final painter = TextPainter(
+      text: const TextSpan(text: 'Hg', style: _Bars.large),
+      textDirection: TextDirection.ltr,
+      textScaler: TextScaler.noScaling,
+    )..layout();
+    final double ascent = painter.computeDistanceToActualBaseline(
+      TextBaseline.alphabetic,
+    );
+    painter.dispose();
+    return ascent;
+  }();
+
   // The large title: in its row under the bar, moving up with the content.
+  // At every text size its baseline stays as far above the row's bottom as
+  // at the default (UIKit's, 15.6pt above the bar's bottom); the row grows
+  // once the title would reach into the bar above it.
   Widget _largeTitle(double top) {
+    final double baseline =
+        _largeRow - (_Bars.largeRow - _Bars.largeTop - _largeAscent);
     return Positioned(
       left: 0,
       right: 0,
       top: top + _Bars.navHeight,
-      height: _Bars.largeRow,
+      height: _largeRow,
       child: ValueListenableBuilder<double>(
         valueListenable: _offset,
         // It moves with the content, and hides once it has collapsed into
         // the bar (scrolled its row's height).
         builder: (BuildContext context, double offset, Widget? child) =>
             AnimatedOpacity(
-              opacity: offset >= _Bars.largeRow ? 0 : 1,
+              opacity: offset >= _largeRow ? 0 : 1,
               duration: const Duration(milliseconds: 150),
               child: Transform.translate(
                 offset: Offset(0, -offset),
@@ -1180,18 +1282,23 @@ class _GlassPageState extends State<GlassPage>
               padding: const EdgeInsetsDirectional.only(
                 start: _Bars.navSide,
                 end: _Bars.navSide,
-                top: _Bars.largeTop,
               ),
               child: Align(
                 alignment: AlignmentDirectional.topStart,
-                child: Text(
-                  widget.title!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: _Bars.large.copyWith(
-                    color: dark
-                        ? const Color(0xFFFFFFFF)
-                        : const Color(0xFF000000),
+                child: Baseline(
+                  baseline: baseline,
+                  baselineType: TextBaseline.alphabetic,
+                  child: Text(
+                    widget.title!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textScaler: TextScaler.noScaling,
+                    style: _Bars.large.copyWith(
+                      fontSize: _largeSize,
+                      color: dark
+                          ? const Color(0xFFFFFFFF)
+                          : const Color(0xFF000000),
+                    ),
                   ),
                 ),
               ),
@@ -1256,8 +1363,7 @@ class _GlassPageState extends State<GlassPage>
                   // With a large title, the bar's title waits 15pt low and
                   // unseen, and rises in once the large one has collapsed
                   // (scrolled its row's height), as UIKit's.
-                  final bool shown =
-                      !widget.largeTitle || offset >= _Bars.largeRow;
+                  final bool shown = !widget.largeTitle || offset >= _largeRow;
                   final Widget slid = AnimatedSlide(
                     offset: Offset(0, shown ? 0 : 15 / 22.67),
                     duration: const Duration(milliseconds: 250),
@@ -1274,7 +1380,7 @@ class _GlassPageState extends State<GlassPage>
                           title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: _Bars.title.copyWith(
+                          style: _sizes.title.copyWith(
                             color: _titleDark
                                 ? const Color(0xFFFFFFFF)
                                 : const Color(0xFF000000),
@@ -1464,7 +1570,7 @@ class _BackButton extends StatelessWidget {
       items: history,
       sourceContent: Center(
         child: CustomPaint(
-          size: const Size(16.33, 23),
+          size: _BarScope.of(context).chevron,
           painter: _GlyphPainter(
             _chevron,
             dark ? const Color(0xFFFFFFFF) : const Color(0xFF000000),
@@ -1491,8 +1597,8 @@ class _BackButton extends StatelessWidget {
               builder: (BuildContext context, double highlight) =>
                   GlassVibrantLabel(
                     glyph: _chevron,
-                    glyphSize: const Size(16.33, 23),
-                    style: _Bars.item,
+                    glyphSize: _BarScope.of(context).chevron,
+                    style: _BarScope.of(context).item,
                     pressFade: _Bars.pressFade,
                     strength: 1 - (1 - _Bars.navHighlight) * highlight,
                   ),
@@ -1603,12 +1709,16 @@ Widget _menuAnchor(
     items: () => menu,
     sourceContent: Center(
       child: item.icon != null
-          ? Icon(item.icon, size: _Bars.iconSize, color: color)
+          ? Icon(item.icon, size: _BarScope.of(context).iconSize, color: color)
           : Text(
               item.label ?? '',
               maxLines: 1,
-              style: (item.prominent ? _Bars.prominentItem : _Bars.item)
-                  .copyWith(color: color),
+              textScaler: TextScaler.noScaling,
+              style:
+                  (item.prominent
+                          ? _BarScope.of(context).prominentItem
+                          : _BarScope.of(context).item)
+                      .copyWith(color: color),
             ),
     ),
     child: child,
@@ -1659,9 +1769,11 @@ class _ItemButton extends StatelessWidget {
                 GlassVibrantLabel(
                   icon: item.icon,
                   label: icon ? null : item.label,
-                  style: item.prominent ? _Bars.prominentItem : _Bars.item,
-                  iconBox: _Bars.iconBox,
-                  iconSize: _Bars.iconSize,
+                  style: item.prominent
+                      ? _BarScope.of(context).prominentItem
+                      : _BarScope.of(context).item,
+                  iconBox: _BarScope.of(context).iconBox,
+                  iconSize: _BarScope.of(context).iconSize,
                   fixedBox: true,
                   side: width != null ? 0 : (icon ? iconSide : textSide),
                   enabled: enabled,
@@ -1963,10 +2075,10 @@ class _SearchBar extends StatelessWidget {
                             child: Glass(
                               interactive: true,
                               visible: t > 0.5,
-                              child: const GlassVibrantLabel(
+                              child: GlassVibrantLabel(
                                 glyph: _cross,
-                                glyphSize: Size(16.7, 16.7),
-                                style: _Bars.item,
+                                glyphSize: _BarScope.of(context).cross,
+                                style: _BarScope.of(context).item,
                               ),
                             ),
                           ),
@@ -2030,8 +2142,11 @@ class _SearchField extends StatelessWidget {
             focusNode: focusNode,
             placeholder: placeholder,
             padding: EdgeInsets.zero,
-            style: TextStyle(fontSize: 17, color: text),
-            placeholderStyle: TextStyle(fontSize: 17, color: secondary),
+            style: TextStyle(fontSize: _BarScope.of(context).text, color: text),
+            placeholderStyle: TextStyle(
+              fontSize: _BarScope.of(context).text,
+              color: secondary,
+            ),
             textInputAction: TextInputAction.search,
             onChanged: onChanged,
             onSubmitted: onSubmitted,
@@ -2051,15 +2166,21 @@ void _chevron(Canvas canvas, Size size, Color color) {
     ..moveTo(10.53, 3.58)
     ..lineTo(2.58, 11.66)
     ..lineTo(10.53, 19.73);
-  canvas.drawPath(
-    path,
-    Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.5
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round,
-  );
+  // Drawn for its 16.33 x 23pt box; larger with larger text (see
+  // _BarSizes.chevron), strokes and all.
+  canvas
+    ..save()
+    ..scale(size.width / 16.33, size.height / 23)
+    ..drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    )
+    ..restore();
 }
 
 /// The search field's close cross: the tab bar's (16.7pt, 1.7pt strokes).
@@ -2070,9 +2191,13 @@ void _cross(Canvas canvas, Size size, Color color) {
     ..strokeWidth = 1.7
     ..strokeCap = StrokeCap.round;
   const double a = 0.85, b = 16.7 - 0.85;
+  // Drawn for its 16.7pt box; larger with larger text (see _BarSizes.cross).
   canvas
+    ..save()
+    ..scale(size.width / 16.7, size.height / 16.7)
     ..drawLine(const Offset(a, a), const Offset(b, b), paint)
-    ..drawLine(const Offset(b, a), const Offset(a, b), paint);
+    ..drawLine(const Offset(b, a), const Offset(a, b), paint)
+    ..restore();
 }
 
 /// A scroll-edge effect's look, as UIKit picks it from the content's mean

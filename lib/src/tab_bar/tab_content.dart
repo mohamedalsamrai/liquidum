@@ -1,6 +1,7 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import '../dynamic_type.dart';
 import 'item.dart';
 import 'style.dart';
 
@@ -127,6 +128,8 @@ class TabContent extends StatelessWidget {
               softWrap: false,
               textAlign: TextAlign.center,
               overflow: TextOverflow.visible,
+              // UIKit's tab labels keep their 10pt at every text size.
+              textScaler: TextScaler.noScaling,
               style: labelStyle(
                 style,
                 selected: selected,
@@ -249,7 +252,9 @@ class _TabLayout extends MultiChildLayoutDelegate {
 
 /// UIKit's tab bar badge: [text] in white 12pt medium, centered on a
 /// capsule 20⅓pt high and at least as wide, with 4pt on either side of the
-/// text.
+/// text. With larger text, as UIKit's, the text grows to 14pt at the extra
+/// large size and 16pt from extra extra large on, and the capsule with it
+/// (4pt taller than the text's line).
 class TabBadge extends StatelessWidget {
   const TabBadge({super.key, required this.text, required this.color});
 
@@ -260,12 +265,18 @@ class TabBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final double size = DynamicType.of(
+      DynamicType.badge,
+      MediaQuery.textScalerOf(context),
+    );
+    // UILabel's line, 16⅓pt for 12pt text, plus 4.
+    final double tall = 4 + (height - 4) * size / 12;
     return ConstrainedBox(
-      constraints: const BoxConstraints(minWidth: height),
+      constraints: BoxConstraints(minWidth: tall),
       child: DecoratedBox(
         decoration: ShapeDecoration(color: color, shape: const StadiumBorder()),
         child: SizedBox(
-          height: height,
+          height: tall,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Center(
@@ -276,8 +287,9 @@ class TabBadge extends StatelessWidget {
                 softWrap: false,
                 textAlign: TextAlign.center,
                 // The font's own line, centered, as UILabel does.
+                textScaler: TextScaler.noScaling,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: size,
                   fontWeight: FontWeight.w500,
                   color: Color(0xFFFFFFFF),
                 ),

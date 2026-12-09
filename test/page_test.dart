@@ -2,9 +2,12 @@ import 'dart:math' as math;
 
 // ignore: deprecated_member_use
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquidum/liquidum.dart';
+import 'package:liquidum/src/bars/scroll_edge.dart';
+import 'package:liquidum/src/glass.dart' show GlassVibrantLabel;
 
 void main() {
   // UIKit's iPhone 17 Pro Max: 440 x 956, status bar 62, home indicator 34.
@@ -214,6 +217,89 @@ void main() {
     expect(tester.getRect(titles.first).top, closeTo(20, 1));
   });
 
+  testWidgets("at the largest text sizes the bars grow as UIKit's do", (
+    WidgetTester tester,
+  ) async {
+    // Accessibility extra large: iOS's body text at 40pt for 17pt.
+    tester.platformDispatcher.textScaleFactorTestValue = 40 / 17;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pump(
+      tester,
+      GlassPage(
+        title: 'Inbox',
+        largeTitle: true,
+        leading: <GlassBarItem>[GlassBarItem(label: 'Edit', onPressed: () {})],
+        actions: <GlassBarItem>[
+          GlassBarItem(icon: CupertinoIcons.add, onPressed: () {}),
+        ],
+        toolbar: <GlassBarItem>[GlassBarItem(label: 'Done', onPressed: () {})],
+        child: ListView(
+          children: <Widget>[
+            for (var i = 0; i < 40; i++)
+              SizedBox(height: 44, child: Text('$i')),
+          ],
+        ),
+      ),
+    );
+    // UIKit's 52pt large title, whole: its row 13.33pt taller.
+    final Finder large = find.text('Inbox').first;
+    expect(tester.widget<Text>(large).style!.fontSize, 52);
+    final RenderParagraph title = tester.renderObject(large);
+    expect(
+      title.size.height,
+      greaterThanOrEqualTo(title.getMinIntrinsicHeight(title.size.width)),
+      reason: 'the title is not cut off',
+    );
+    // The content starts under the grown row: 62 + 54 + 52 + 13.33.
+    expect(tester.getTopLeft(find.text('0')).dy, closeTo(181.33, 0.01));
+    // The items stop growing at UIKit's extra extra large: 21pt text, and
+    // icons 21/17 of their size, drawn without the app's scaling on top.
+    GlassVibrantLabel label(bool Function(GlassVibrantLabel) test) =>
+        tester.widget<GlassVibrantLabel>(
+          find.byWidgetPredicate(
+            (Widget w) => w is GlassVibrantLabel && test(w),
+          ),
+        );
+    final GlassVibrantLabel edit = label(
+      (GlassVibrantLabel l) => l.label == 'Edit',
+    );
+    expect(edit.style.fontSize, 21);
+    expect(
+      label((GlassVibrantLabel l) => l.label == 'Done').style.fontSize,
+      21,
+      reason: 'a toolbar item, as a navigation bar item',
+    );
+    final GlassVibrantLabel add = label(
+      (GlassVibrantLabel l) => l.icon == CupertinoIcons.add,
+    );
+    expect(add.iconSize, closeTo(26 * 21 / 17, 1e-9));
+    expect(add.iconBox, closeTo(23.33 * 21 / 17, 1e-9));
+    expect(
+      MediaQuery.textScalerOf(tester.element(find.byWidget(edit))),
+      TextScaler.noScaling,
+    );
+  });
+
+  testWidgets('at the largest text sizes the search field stops growing as '
+      "the bars' items do", (WidgetTester tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 40 / 17;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pump(
+      tester,
+      GlassPage(
+        title: 'Search',
+        onSearchChanged: (String _) {},
+        child: const SizedBox.expand(),
+      ),
+    );
+    final Finder field = find.byType(CupertinoTextField);
+    expect(tester.widget<CupertinoTextField>(field).style!.fontSize, 21);
+    expect(
+      MediaQuery.textScalerOf(tester.element(field)),
+      TextScaler.noScaling,
+    );
+  });
+
   testWidgets('the search field makes room for a close button', (
     WidgetTester tester,
   ) async {
@@ -238,6 +324,80 @@ void main() {
     await tester.pumpAndSettle();
     expect(text.text, '');
     expect(glass(tester), contains(const Rect.fromLTWH(28, 880, 384, 48)));
+  });
+
+  testWidgets("a large title's blur follows its row when the text size "
+      'changes', (WidgetTester tester) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await pump(
+      tester,
+      GlassPage(
+        title: 'Inbox',
+        largeTitle: true,
+        // Its own padding: a text size that grows the bars doesn't change
+        // the list, so no scroll tells the page.
+        child: ListView(
+          controller: scroll,
+          padding: const EdgeInsets.only(top: 168),
+          children: <Widget>[
+            for (var i = 0; i < 40; i++)
+              SizedBox(height: 44, child: Text('$i')),
+          ],
+        ),
+      ),
+    );
+    double blur() => tester
+        .widget<ScrollEdgeEffect>(find.byType(ScrollEdgeEffect).first)
+        .blur;
+    scroll.jumpTo(60);
+    await tester.pumpAndSettle();
+    // Past its 52pt row: the title has collapsed into the bar.
+    expect(blur(), 1);
+    tester.platformDispatcher.textScaleFactorTestValue = 40 / 17;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    // Its row is 65.33pt at accessibility extra large: not yet.
+    expect(blur(), 0);
+  });
+
+  testWidgets("at the largest text sizes the bars' glyphs grow with their "
+      'boxes', (WidgetTester tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 40 / 17;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final text = TextEditingController();
+    addTearDown(text.dispose);
+    await pump(
+      tester,
+      GlassPage(
+        title: 'List',
+        onBack: () {},
+        searchController: text,
+        child: const SizedBox.expand(),
+      ),
+    );
+    await tester.tap(find.byType(CupertinoTextField));
+    await tester.pumpAndSettle();
+    // The back chevron and the search field's close cross, drawn 21/17 as
+    // large as at the default size, as their boxes are.
+    const double k = 21 / 17;
+    for (final GlassVibrantLabel label in tester.widgetList<GlassVibrantLabel>(
+      find.byWidgetPredicate(
+        (Widget w) => w is GlassVibrantLabel && w.glyph != null,
+      ),
+    )) {
+      expect(
+        tester.renderObject(find.byWidget(label)),
+        paints..scale(x: k, y: k),
+        reason: '${label.glyphSize}',
+      );
+    }
+    expect(
+      find.byWidgetPredicate(
+        (Widget w) => w is GlassVibrantLabel && w.glyph != null,
+      ),
+      findsNWidgets(2),
+    );
   });
 
   group('A tap on the status bar', () {
