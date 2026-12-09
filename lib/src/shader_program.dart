@@ -29,16 +29,18 @@ class ShaderProgram {
   @visibleForTesting
   static ui.ImageFilter Function(ui.FragmentShader shader)? debugFilter;
 
-  // The shaders glass draws with.
-  static const List<String> _glassShaders = <String>[
+  /// Every shader of this package, as its pubspec lists them.
+  @visibleForTesting
+  static const List<String> names = <String>[
     'glass.frag',
+    'field.frag',
     'backdrop.frag',
     'vibrant.frag',
     'lens.frag',
     'scroll_edge.frag',
     'popover_shadow.frag',
   ];
-  static bool _loadingGlassShaders = false;
+  static bool _loadingAll = false;
 
   ui.FragmentProgram? _program;
   Future<void>? _loading;
@@ -46,17 +48,17 @@ class ShaderProgram {
   /// The program, once [load] has finished.
   ui.FragmentProgram? get program => _program;
 
-  /// Loads the shader. The first time, every glass shader loads with it.
+  /// Loads the shader. The first time, every shader of this package (see
+  /// [names]) loads with it.
   ///
   /// Impeller compiles a shader as it loads it, and the frame waits. Loaded
-  /// together, the glass shaders compile with the app's first glass, rather
-  /// than in the frame where a gesture or a page first shows each one: the
-  /// scroll edge as a list first scrolls under a bar, the first popover's
-  /// shadow.
+  /// together, the shaders compile with the app's first glass, rather than
+  /// in the frame where a gesture or a page first shows each one: the scroll
+  /// edge as a list first scrolls under a bar, the first popover's shadow.
   Future<void> load() {
-    if (!_loadingGlassShaders) {
-      _loadingGlassShaders = true;
-      for (final String name in _glassShaders) {
+    if (!_loadingAll) {
+      _loadingAll = true;
+      for (final String name in names) {
         ShaderProgram(name).load();
       }
     }
