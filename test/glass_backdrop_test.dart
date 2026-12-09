@@ -1,5 +1,7 @@
-import 'package:flutter/widgets.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquidum/liquidum.dart';
 import 'package:liquidum/src/glass_backdrop.dart';
 
 void main() {
@@ -163,6 +165,52 @@ void main() {
     expect(inList.last, isNull);
     expect(inOpenList.last, isNotNull);
     expect(following.last, isNull);
+  });
+
+  testWidgets('glass reads the tab that is shown, not a tab kept out of '
+      'sight', (WidgetTester tester) async {
+    final tabs = GlassTabController();
+    addTearDown(tabs.dispose);
+    const light = Key('light');
+    const dark = Key('dark');
+    await tester.pumpWidget(
+      CupertinoApp(
+        home: GlassTabScaffold(
+          controller: tabs,
+          tabs: const <GlassTab>[
+            GlassTab(
+              icon: CupertinoIcons.sun_max,
+              label: 'Light',
+              page: GlassBackdrop(
+                key: light,
+                child: ColoredBox(color: Color(0xFFFFFFFF)),
+              ),
+            ),
+            GlassTab(
+              icon: CupertinoIcons.moon,
+              label: 'Dark',
+              page: GlassBackdrop(
+                key: dark,
+                child: ColoredBox(color: Color(0xFF000000)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    // The dark tab's page is built as it is first shown, after the light
+    // one's, and kept out of sight once the light tab is shown again.
+    tabs.index = 1;
+    await tester.pumpAndSettle();
+    tabs.index = 0;
+    await tester.pumpAndSettle();
+    const glass = Rect.fromLTWH(100, 100, 40, 40);
+    expect(glassBackdropUnder(glass), same(tester.state(find.byKey(light))));
+    // Glass over it reads it as light.
+    final double? luma = await tester.runAsync<double?>(
+      () => glassBackdropUnder(glass)!.meanLuma(glass),
+    );
+    expect(luma, closeTo(1, 0.01));
   });
 
   testWidgets('a backdrop moved in the tree keeps its place under glass', (

@@ -29,7 +29,8 @@ class GlassBackdrop extends StatefulWidget {
 }
 
 /// The most recently mounted backdrop that lies under [rect], in global
-/// logical coordinates.
+/// logical coordinates, of those drawn: one kept out of sight (the page of
+/// a tab that is not shown, say) lies under no glass.
 GlassBackdropState? glassBackdropUnder(Rect rect) {
   GlassBackdropState? found;
   for (final GlassBackdropState backdrop in GlassBackdrop._mounted) {
@@ -39,6 +40,21 @@ GlassBackdropState? glassBackdropUnder(Rect rect) {
     }
   }
   return found;
+}
+
+// Whether [object] is drawn. In the tree, laid out and where it would be,
+// it may still be left undrawn by an ancestor: an Offstage (as a
+// GlassTabScaffold keeps the pages of the tabs not shown), a list keeping
+// it alive out of view, an Opacity at zero.
+bool _drawn(RenderObject object) {
+  RenderObject child = object;
+  for (RenderObject? o = object.parent; o != null; o = o.parent) {
+    if (!o.paintsChild(child)) {
+      return false;
+    }
+    child = o;
+  }
+  return true;
 }
 
 /// How the glass over a backdrop shares its reads of the screen: the frost
@@ -179,7 +195,10 @@ class GlassBackdropState extends State<GlassBackdrop> {
       return null;
     }
     final RenderObject? object = _boundary.currentContext?.findRenderObject();
-    if (object is! RenderBox || !object.attached || !object.hasSize) {
+    if (object is! RenderBox ||
+        !object.attached ||
+        !object.hasSize ||
+        !_drawn(object)) {
       return null;
     }
     return MatrixUtils.transformRect(
@@ -247,7 +266,10 @@ class GlassBackdropState extends State<GlassBackdrop> {
 
   Future<_Snapshot?> _take() async {
     final RenderObject? object = _boundary.currentContext?.findRenderObject();
-    if (object is! _RenderBackdropBoundary || !object.attached) {
+    // Hidden while the read waited, it would show what it last drew.
+    if (object is! _RenderBackdropBoundary ||
+        !object.attached ||
+        !_drawn(object)) {
       return null;
     }
     final int frame = _frames;
