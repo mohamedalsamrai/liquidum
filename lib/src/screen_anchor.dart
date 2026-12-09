@@ -241,12 +241,17 @@ class ScreenSlotLayer extends ContainerLayer {
 
 // A clip layer's clip, moved into a painter's coordinates.
 class _Clip {
-  const _Clip(this.shape, this.behavior);
+  const _Clip(this.shape, this.behavior, this.source, this.toPainter);
 
   /// Its shape: a [Rect], [RRect] or [RSuperellipse] moved there, or a
   /// [Path] moved or transformed there.
   final Object shape;
   final Clip behavior;
+
+  /// The clip layer's own shape, and the transform from its coordinates to
+  /// the painter's: what [shape] was worked out from.
+  final Object source;
+  final Matrix4 toPainter;
 
   /// The clip of [layer], if it clips, with [toPainter] from the screen's
   /// physical pixels to the painter's coordinates.
@@ -274,13 +279,18 @@ class _Clip {
     final Matrix4 m = toPainter.clone()..multiply(_toScreen(layer).$1);
     final Offset? shift = _asOffset(m);
     if (shift != null) {
-      return _Clip(switch (shape) {
-        final Rect r => r.shift(shift),
-        final RRect r => r.shift(shift),
-        final RSuperellipse r => r.shift(shift),
-        final Path p => p.shift(shift),
-        _ => throw StateError('$shape'),
-      }, behavior);
+      return _Clip(
+        switch (shape) {
+          final Rect r => r.shift(shift),
+          final RRect r => r.shift(shift),
+          final RSuperellipse r => r.shift(shift),
+          final Path p => p.shift(shift),
+          _ => throw StateError('$shape'),
+        },
+        behavior,
+        shape,
+        m,
+      );
     }
     final Path path = switch (shape) {
       final Rect r => Path()..addRect(r),
@@ -289,7 +299,7 @@ class _Clip {
       final Path p => p,
       _ => throw StateError('$shape'),
     };
-    return _Clip(path.transform(m.storage), behavior);
+    return _Clip(path.transform(m.storage), behavior, shape, m);
   }
 
   void push(ui.SceneBuilder builder) {
@@ -305,15 +315,20 @@ class _Clip {
     }
   }
 
-  // Whether [a] and [b] clip the same. Paths aren't compared: a clip by a
-  // path draws again.
+  // Whether [a] and [b] clip the same: from the same shapes (a path, the
+  // same path), moved the same.
   static bool sameAll(List<_Clip> a, List<_Clip> b) {
     if (a.length != b.length) {
       return false;
     }
     for (var i = 0; i < a.length; i++) {
-      final Object x = a[i].shape;
-      if (x is Path || x != b[i].shape || a[i].behavior != b[i].behavior) {
+      final _Clip x = a[i];
+      final _Clip y = b[i];
+      if (x.behavior != y.behavior ||
+          !(x.source is Path
+              ? identical(x.source, y.source)
+              : x.source == y.source) ||
+          !_same(x.toPainter, y.toPainter)) {
         return false;
       }
     }
