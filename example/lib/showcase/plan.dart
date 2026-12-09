@@ -7,7 +7,10 @@ import 'art.dart';
 /// The Plan tab: a trip with a popover, an action sheet from its button, a
 /// sheet, compact date pickers, notes with the edit menu, and alerts.
 class PlanPage extends StatefulWidget {
-  const PlanPage({super.key});
+  const PlanPage({super.key, this.today});
+
+  /// The day the countdown counts from: today, unless a test sets it.
+  final DateTime? today;
 
   @override
   State<PlanPage> createState() => _PlanPageState();
@@ -83,7 +86,12 @@ class _PlanPageState extends State<PlanPage> {
           return ListView(
             padding: EdgeInsets.fromLTRB(16, pad.top + 4, 16, pad.bottom + 24),
             children: <Widget>[
-              _TripCard(name: _name, depart: _depart, back: _return),
+              _TripCard(
+                name: _name,
+                depart: _depart,
+                back: _return,
+                today: widget.today ?? DateTime.now(),
+              ),
               const SizedBox(height: 14),
               Row(
                 children: <Widget>[
@@ -223,21 +231,22 @@ class _TripCard extends StatelessWidget {
     required this.name,
     required this.depart,
     required this.back,
+    required this.today,
   });
 
   final String name;
   final DateTime depart;
   final DateTime back;
 
+  /// The day the countdown counts from.
+  final DateTime today;
+
   // Days from today to [depart], counted in whole calendar days.
-  int get _daysLeft {
-    final DateTime now = DateTime.now();
-    return DateTime.utc(
-      depart.year,
-      depart.month,
-      depart.day,
-    ).difference(DateTime.utc(now.year, now.month, now.day)).inDays;
-  }
+  int get _daysLeft => DateTime.utc(
+    depart.year,
+    depart.month,
+    depart.day,
+  ).difference(DateTime.utc(today.year, today.month, today.day)).inDays;
 
   @override
   Widget build(BuildContext context) {
