@@ -16,7 +16,9 @@ import 'package:flutter/rendering.dart';
 /// Before each frame is composited, Flutter goes over the whole layer tree to
 /// find what changed. There this layer works out where its painter is on
 /// screen: if it moved, it has [onPlace] place the passes again, and they
-/// are drawn there in that frame. A layer that didn't move is kept as it was
+/// are drawn there in that frame. So too when what the painter draws moved
+/// within the painter ([within]): a glass group's glass, in a list that
+/// scrolls inside the group. A layer that didn't move is kept as it was
 /// drawn, as any other.
 class ScreenAnchorLayer extends ContainerLayer {
   /// Places the passes for `toScreen`, from the painter's coordinates to the
@@ -28,16 +30,33 @@ class ScreenAnchorLayer extends ContainerLayer {
   /// was painted at.
   Offset origin = Offset.zero;
 
+  /// Where what the painter draws lies in its own coordinates, when that can
+  /// change without the painter painting again: the transforms to the
+  /// painter from the glass of a group (moved by a list that scrolls inside
+  /// the group), and from the labels a glass draws. Read, with where this
+  /// layer is, before each frame is composited; null when they can't be read
+  /// then, as for a glass that just left the tree (the painter paints again).
+  List<Matrix4>? Function()? within;
+
+  /// Moves what the painter draws to [within]'s transforms, when they
+  /// changed since the passes were last placed, before [onPlace] places the
+  /// passes again.
+  void Function(List<Matrix4> within)? onMoveWithin;
+
   // What the passes were last placed for.
   Matrix4? _placed;
+  List<Matrix4>? _placedWithin;
 
   // Whether a layer above it only knows where it puts its children as it is
   // composited (a FollowerLayer).
   bool _belowFollower = false;
 
-  /// Notes that the painter placed its passes for [toScreen] as it painted.
-  void placedFor(Matrix4 toScreen) {
+  /// Notes that the painter placed its passes for [toScreen] as it painted,
+  /// with what it draws where [within] has it. Without [toScreen] (it drew
+  /// in its own coordinates), [onPlace] is called as it is first composited.
+  void placedFor(Matrix4? toScreen, {List<Matrix4>? within}) {
     _placed = toScreen;
+    _placedWithin = within;
   }
 
   /// What the passes were last placed for.
@@ -52,15 +71,21 @@ class ScreenAnchorLayer extends ContainerLayer {
     return m..translateByDouble(origin.dx, origin.dy, 0, 1);
   }
 
-  /// Places the passes again if the painter has moved on screen since they
-  /// were last placed. Returns whether it did.
+  /// Places the passes again if the painter has moved on screen, or what it
+  /// draws within it, since they were last placed. Returns whether it did.
   bool follow() {
     final Matrix4 now = toScreen;
+    final List<Matrix4>? inside = within?.call();
+    final bool moved = inside != null && !_sameAll(_placedWithin, inside);
     final Matrix4? placed = _placed;
-    if (placed != null && _same(placed, now)) {
+    if (placed != null && _same(placed, now) && !moved) {
       return false;
     }
     _placed = now;
+    if (moved) {
+      _placedWithin = inside;
+      onMoveWithin?.call(inside);
+    }
     onPlace?.call(now);
     return true;
   }
@@ -204,6 +229,18 @@ bool _same(Matrix4 a, Matrix4 b) {
   final Float64List y = b.storage;
   for (var i = 0; i < 16; i++) {
     if ((x[i] - y[i]).abs() > 1e-4) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool _sameAll(List<Matrix4>? a, List<Matrix4> b) {
+  if (a == null || a.length != b.length) {
+    return false;
+  }
+  for (var i = 0; i < a.length; i++) {
+    if (!_same(a[i], b[i])) {
       return false;
     }
   }

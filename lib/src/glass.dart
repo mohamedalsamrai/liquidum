@@ -10,7 +10,8 @@ import 'package:flutter/cupertino.dart'
         CupertinoPicker,
         CupertinoTextField,
         CupertinoTextSelectionToolbarButton;
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, visibleForTesting;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
