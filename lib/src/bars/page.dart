@@ -371,6 +371,16 @@ class _GlassPageState extends State<GlassPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final TextScaler scaler = MediaQuery.textScalerOf(context);
+    _sizes = _BarSizes.of(scaler);
+    _largeSize = DynamicType.of(DynamicType.largeTitle, scaler);
+    final double row =
+        _Bars.largeRow + DynamicType.of(DynamicType.largeTitleGrowth, scaler);
+    if (row != _largeRow) {
+      _largeRow = row;
+      // The title's row moved where its blur starts: as at a scroll.
+      _show(_blurOn, !widget.largeTitle || _offset.value >= _largeRow);
+    }
     final bool dark =
         MediaQuery.platformBrightnessOf(context) == Brightness.dark;
     if (!_started || dark != _systemDark) {
@@ -1020,11 +1030,6 @@ class _GlassPageState extends State<GlassPage>
     final MediaQueryData media = MediaQuery.of(context);
     final double top = media.padding.top;
     final bool hasBottom = widget.toolbar.isNotEmpty || _hasSearch;
-    _sizes = _BarSizes.of(media.textScaler);
-    _largeSize = DynamicType.of(DynamicType.largeTitle, media.textScaler);
-    _largeRow =
-        _Bars.largeRow +
-        DynamicType.of(DynamicType.largeTitleGrowth, media.textScaler);
     final double large = widget.largeTitle ? _largeRow : 0;
     final Color background =
         widget.backgroundColor ??
@@ -2161,15 +2166,21 @@ void _chevron(Canvas canvas, Size size, Color color) {
     ..moveTo(10.53, 3.58)
     ..lineTo(2.58, 11.66)
     ..lineTo(10.53, 19.73);
-  canvas.drawPath(
-    path,
-    Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.5
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round,
-  );
+  // Drawn for its 16.33 x 23pt box; larger with larger text (see
+  // _BarSizes.chevron), strokes and all.
+  canvas
+    ..save()
+    ..scale(size.width / 16.33, size.height / 23)
+    ..drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    )
+    ..restore();
 }
 
 /// The search field's close cross: the tab bar's (16.7pt, 1.7pt strokes).
@@ -2180,9 +2191,13 @@ void _cross(Canvas canvas, Size size, Color color) {
     ..strokeWidth = 1.7
     ..strokeCap = StrokeCap.round;
   const double a = 0.85, b = 16.7 - 0.85;
+  // Drawn for its 16.7pt box; larger with larger text (see _BarSizes.cross).
   canvas
+    ..save()
+    ..scale(size.width / 16.7, size.height / 16.7)
     ..drawLine(const Offset(a, a), const Offset(b, b), paint)
-    ..drawLine(const Offset(b, a), const Offset(a, b), paint);
+    ..drawLine(const Offset(b, a), const Offset(a, b), paint)
+    ..restore();
 }
 
 /// A scroll-edge effect's look, as UIKit picks it from the content's mean

@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquidum/liquidum.dart';
+import 'package:liquidum/src/bars/scroll_edge.dart';
 import 'package:liquidum/src/glass.dart' show GlassVibrantLabel;
 
 void main() {
@@ -323,6 +324,80 @@ void main() {
     await tester.pumpAndSettle();
     expect(text.text, '');
     expect(glass(tester), contains(const Rect.fromLTWH(28, 880, 384, 48)));
+  });
+
+  testWidgets("a large title's blur follows its row when the text size "
+      'changes', (WidgetTester tester) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await pump(
+      tester,
+      GlassPage(
+        title: 'Inbox',
+        largeTitle: true,
+        // Its own padding: a text size that grows the bars doesn't change
+        // the list, so no scroll tells the page.
+        child: ListView(
+          controller: scroll,
+          padding: const EdgeInsets.only(top: 168),
+          children: <Widget>[
+            for (var i = 0; i < 40; i++)
+              SizedBox(height: 44, child: Text('$i')),
+          ],
+        ),
+      ),
+    );
+    double blur() => tester
+        .widget<ScrollEdgeEffect>(find.byType(ScrollEdgeEffect).first)
+        .blur;
+    scroll.jumpTo(60);
+    await tester.pumpAndSettle();
+    // Past its 52pt row: the title has collapsed into the bar.
+    expect(blur(), 1);
+    tester.platformDispatcher.textScaleFactorTestValue = 40 / 17;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    // Its row is 65.33pt at accessibility extra large: not yet.
+    expect(blur(), 0);
+  });
+
+  testWidgets("at the largest text sizes the bars' glyphs grow with their "
+      'boxes', (WidgetTester tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 40 / 17;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final text = TextEditingController();
+    addTearDown(text.dispose);
+    await pump(
+      tester,
+      GlassPage(
+        title: 'List',
+        onBack: () {},
+        searchController: text,
+        child: const SizedBox.expand(),
+      ),
+    );
+    await tester.tap(find.byType(CupertinoTextField));
+    await tester.pumpAndSettle();
+    // The back chevron and the search field's close cross, drawn 21/17 as
+    // large as at the default size, as their boxes are.
+    const double k = 21 / 17;
+    for (final GlassVibrantLabel label in tester.widgetList<GlassVibrantLabel>(
+      find.byWidgetPredicate(
+        (Widget w) => w is GlassVibrantLabel && w.glyph != null,
+      ),
+    )) {
+      expect(
+        tester.renderObject(find.byWidget(label)),
+        paints..scale(x: k, y: k),
+        reason: '${label.glyphSize}',
+      );
+    }
+    expect(
+      find.byWidgetPredicate(
+        (Widget w) => w is GlassVibrantLabel && w.glyph != null,
+      ),
+      findsNWidgets(2),
+    );
   });
 
   group('A tap on the status bar', () {
