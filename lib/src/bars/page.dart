@@ -63,7 +63,9 @@ part 'transition.dart';
 /// [child] gets the bars' heights as its [MediaQueryData.padding], so a
 /// [ListView] or [CustomScrollView] starts below the navigation bar and
 /// ends above the toolbar, and scrolls under both. The page reads the
-/// scroll position from the first vertical scroll view in [child].
+/// scroll position from the first vertical scroll view in [child]. A tap on
+/// the status bar scrolls that scroll view to its top, as UIKit's, when the
+/// page is the one on screen.
 ///
 /// A search field takes the toolbar's place when any of [searchController],
 /// [onSearchChanged] or [onSearchSubmitted] is set (a page has a toolbar or
@@ -221,7 +223,8 @@ abstract final class _Bars {
   );
 }
 
-class _GlassPageState extends State<GlassPage> with TickerProviderStateMixin {
+class _GlassPageState extends State<GlassPage>
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   // How far the content has scrolled under the navigation bar.
   final ValueNotifier<double> _offset = ValueNotifier<double>(0);
 
@@ -293,6 +296,7 @@ class _GlassPageState extends State<GlassPage> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _sampler = FrameSampler(
       interval: const Duration(milliseconds: 250),
       sample: _sample,
@@ -506,6 +510,7 @@ class _GlassPageState extends State<GlassPage> with TickerProviderStateMixin {
   @override
   void deactivate() {
     _active = false;
+    WidgetsBinding.instance.removeObserver(this);
     super.deactivate();
   }
 
@@ -513,6 +518,56 @@ class _GlassPageState extends State<GlassPage> with TickerProviderStateMixin {
   void activate() {
     super.activate();
     _active = true;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  // The page's scroll view: the one its bars follow, which a tap on the
+  // status bar scrolls to its top.
+  ScrollableState? _scrollable;
+
+  // Where the status bar is over this page: hit at the screen's origin only
+  // while this page is the one on screen.
+  final GlobalKey _statusBarKey = GlobalKey();
+
+  // The status bar was tapped: the page on screen scrolls to its top, as
+  // UIKit's scroll views do. Every page hears of it; only the one whose
+  // status bar area is hit at the screen's origin takes it, as
+  // CupertinoPageScaffold does.
+  @override
+  void handleStatusBarTap() {
+    final ScrollableState? scrollable = _scrollable;
+    if (scrollable == null || !scrollable.mounted || !_statusBarOnTop()) {
+      return;
+    }
+    final ScrollPosition position = scrollable.position;
+    if (!position.hasPixels) {
+      return;
+    }
+    final double distance = position.pixels - position.minScrollExtent;
+    if (distance <= _ScrollToTop.within) {
+      return;
+    }
+    final double seconds = _ScrollToTop.seconds(distance);
+    position.animateTo(
+      position.minScrollExtent,
+      duration: Duration(microseconds: (seconds * 1e6).round()),
+      curve: _ScrollToTop(seconds),
+    );
+  }
+
+  bool _statusBarOnTop() {
+    final BuildContext? context = _statusBarKey.currentContext;
+    final RenderObject? box = context?.findRenderObject();
+    if (context == null || box == null || !box.attached) {
+      return false;
+    }
+    final result = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(
+      result,
+      Offset.zero,
+      View.of(context).viewId,
+    );
+    return result.path.any((HitTestEntry entry) => entry.target == box);
   }
 
   // Whether both pages' bars have been laid out (the page coming has, once
@@ -827,6 +882,7 @@ class _GlassPageState extends State<GlassPage> with TickerProviderStateMixin {
 
   bool _onScroll(ScrollNotification n) {
     if (n.depth == 0) {
+      _follow(n.context, n.metrics);
       _scrolled(n.metrics);
     }
     return false;
@@ -834,9 +890,16 @@ class _GlassPageState extends State<GlassPage> with TickerProviderStateMixin {
 
   bool _onMetrics(ScrollMetricsNotification n) {
     if (n.depth == 0) {
+      _follow(n.context, n.metrics);
       _scrolled(n.metrics);
     }
     return false;
+  }
+
+  void _follow(BuildContext? context, ScrollMetrics m) {
+    if (context != null && m.axis == Axis.vertical) {
+      _scrollable = context.findAncestorStateOfType<ScrollableState>();
+    }
   }
 
   // UIKit's effects show where a scroll view's content is under a bar: at
@@ -1001,6 +1064,18 @@ class _GlassPageState extends State<GlassPage> with TickerProviderStateMixin {
               top: 0,
               height: line,
               child: const _TouchBlocker(),
+            ),
+            // The status bar, for its taps (see handleStatusBarTap).
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: top,
+              child: MetaData(
+                key: _statusBarKey,
+                behavior: HitTestBehavior.translucent,
+                child: const SizedBox.expand(),
+              ),
             ),
             Positioned(
               left: 0,
@@ -1273,6 +1348,32 @@ List<List<GlassBarItem>> _groups(List<GlassBarItem> items) {
   }
   flush();
   return groups;
+}
+
+/// UIKit's scroll to the top, for a tap on the status bar (iOS 26.5): of the
+/// distance, 0.2 e^-16t + 0.8 e^-9t is left after t seconds, measured on a
+/// table view scrolled 174 to 2428pt. Over [duration] seconds, until within
+/// [within] of the top, and then there.
+class _ScrollToTop extends Curve {
+  const _ScrollToTop(this.duration);
+
+  final double duration;
+
+  /// How close to the top UIKit's comes before it stops moving (points).
+  static const double within = 0.25;
+
+  /// The part of the distance left after [t] seconds.
+  static double left(double t) =>
+      0.2 * math.exp(-16 * t) + 0.8 * math.exp(-9 * t);
+
+  /// How long UIKit's takes from [distance] points away: about 0.7s from
+  /// 174pt, 0.9s from 1200pt and 1s from 2400pt.
+  static double seconds(double distance) =>
+      math.log(math.max(distance, 1) * 0.8 / within) / 9;
+
+  @override
+  double transformInternal(double t) =>
+      (1 - left(t * duration)) / (1 - left(duration));
 }
 
 class _TouchBlocker extends StatelessWidget {

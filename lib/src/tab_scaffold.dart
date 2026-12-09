@@ -153,7 +153,9 @@ class GlassTab {
 ///   another is shown;
 /// - each tab has its own navigator, so `Navigator.push` from a page stays
 ///   in its tab, under the bar, and the back button pops it first;
-/// - selecting the selected tab again goes back to its first page;
+/// - selecting the selected tab again goes back to its first page; on its
+///   first page it does nothing, as UIKit's (a tap on the status bar
+///   scrolls a [GlassPage] to its top);
 /// - the pages' [MediaQueryData.padding] includes the bar, so a [SafeArea]
 ///   or a scroll view keeps their content clear of it at the end;
 /// - in a right-to-left app, the first tab is on the right.
