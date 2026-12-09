@@ -306,8 +306,12 @@ class WholeWords extends StatelessWidget {
   Widget build(BuildContext context) {
     final TextScaler scaler = MediaQuery.textScalerOf(context);
     final TextDirection direction = Directionality.of(context);
-    // Measured as the Text draws it, in the surrounding text style.
-    final TextStyle drawn = DefaultTextStyle.of(context).style.merge(style);
+    // Measured as the Text draws it: in the surrounding text style, and
+    // bold with Bold Text on.
+    TextStyle drawn = DefaultTextStyle.of(context).style.merge(style);
+    if (MediaQuery.boldTextOf(context)) {
+      drawn = drawn.merge(const TextStyle(fontWeight: FontWeight.bold));
+    }
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         var widest = 0.0;
