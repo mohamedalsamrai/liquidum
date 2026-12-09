@@ -56,4 +56,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('Saved'), findsWidgets);
   });
+
+  testWidgets('at the largest text sizes a place name is whole', (
+    WidgetTester tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 40 / 17;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pumpExplore(tester);
+    final Finder name = find.text('Norwegian Fjords').first;
+    expect(fitsWhole(tester, name, 'Norwegian'), isTrue);
+  });
+}
+
+// Whether [word], drawn as [finder]'s text draws it, fits the text's width:
+// broken inside it otherwise.
+bool fitsWhole(WidgetTester tester, Finder finder, String word) {
+  final Text text = tester.widget<Text>(finder);
+  final painter = TextPainter(
+    text: TextSpan(
+      text: word,
+      style: DefaultTextStyle.of(
+        tester.element(finder),
+      ).style.merge(text.style),
+    ),
+    textDirection: TextDirection.ltr,
+    textScaler:
+        text.textScaler ?? MediaQuery.textScalerOf(tester.element(finder)),
+  )..layout();
+  final bool fits = painter.width <= tester.getSize(finder).width + 0.5;
+  painter.dispose();
+  return fits;
 }

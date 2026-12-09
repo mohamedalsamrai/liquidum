@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 // ignore: deprecated_member_use
 import 'package:flutter/cupertino.dart';
 import 'package:liquidum/liquidum.dart';
@@ -266,15 +268,73 @@ class GlassLabel extends StatelessWidget {
               Icon(icon, size: 16, color: color),
               const SizedBox(width: 6),
             ],
-            Text(
-              text,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: color,
+            // Wraps between its words when the row is too narrow (at the
+            // largest text sizes).
+            Flexible(
+              child: WholeWords(
+                text,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                ),
               ),
             ),
           ],
+        );
+      },
+    );
+  }
+}
+
+/// [text] that wraps only between words. Where its longest word is wider
+/// than the space it has (at the largest text sizes), the whole text is
+/// drawn smaller, as much as that word needs, instead of breaking inside
+/// the word.
+class WholeWords extends StatelessWidget {
+  const WholeWords(this.text, {super.key, required this.style, this.textAlign});
+
+  final String text;
+
+  /// Its style; it needs a font size.
+  final TextStyle style;
+
+  /// How its lines align, as [Text.textAlign].
+  final TextAlign? textAlign;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextScaler scaler = MediaQuery.textScalerOf(context);
+    final TextDirection direction = Directionality.of(context);
+    // Measured as the Text draws it: in the surrounding text style, and
+    // bold with Bold Text on.
+    TextStyle drawn = DefaultTextStyle.of(context).style.merge(style);
+    if (MediaQuery.boldTextOf(context)) {
+      drawn = drawn.merge(const TextStyle(fontWeight: FontWeight.bold));
+    }
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        var widest = 0.0;
+        for (final String word in text.split(' ')) {
+          final painter = TextPainter(
+            text: TextSpan(text: word, style: drawn),
+            textDirection: direction,
+            textScaler: scaler,
+            maxLines: 1,
+          )..layout();
+          widest = math.max(widest, painter.width);
+          painter.dispose();
+        }
+        final double room = constraints.maxWidth;
+        final double size = style.fontSize!;
+        final TextScaler fitted = room.isFinite && widest > room
+            ? TextScaler.linear(scaler.scale(size) / size * room / widest)
+            : scaler;
+        return Text(
+          text,
+          style: style,
+          textAlign: textAlign,
+          textScaler: fitted,
         );
       },
     );

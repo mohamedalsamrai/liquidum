@@ -257,8 +257,16 @@ class _HomePageState extends State<HomePage> {
                             children: <Widget>[
                               const _Title('Speakers', 'Kitchen'),
                               const SizedBox(height: 10),
+                              // At least 50pt: taller when its title
+                              // wraps, at the largest text sizes.
                               Container(
-                                height: 50,
+                                constraints: const BoxConstraints(
+                                  minHeight: 50,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 6,
+                                ),
                                 decoration: BoxDecoration(
                                   borderRadius: BorderRadius.circular(10),
                                   gradient: const LinearGradient(
@@ -269,8 +277,9 @@ class _HomePageState extends State<HomePage> {
                                   ),
                                 ),
                                 alignment: Alignment.center,
-                                child: const Text(
+                                child: const WholeWords(
                                   'Late Night Radio',
+                                  textAlign: TextAlign.center,
                                   style: TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.w600,
@@ -373,7 +382,7 @@ class _Title extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text(
+        WholeWords(
           title,
           style: TextStyle(
             fontSize: 17,
