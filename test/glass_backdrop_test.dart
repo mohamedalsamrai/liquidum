@@ -315,6 +315,30 @@ void main() {
       same(tester.state(find.byKey(upper))),
     );
   });
+  testWidgets('on glass, GlassBrightness follows the glass, also a '
+      'brightness set on it', (WidgetTester tester) async {
+    final values = <double>[];
+    Widget on(Brightness? brightness) => CupertinoApp(
+      home: Center(
+        child: Glass(
+          brightness: brightness,
+          child: GlassBrightness(
+            builder: (BuildContext context, double dark, Widget? _) {
+              values.add(dark);
+              return const SizedBox(width: 60, height: 30);
+            },
+          ),
+        ),
+      ),
+    );
+    // Dark glass in a light app: its content is drawn for dark glass.
+    await tester.pumpWidget(on(Brightness.dark));
+    await tester.pumpAndSettle();
+    expect(values.last, 1);
+    await tester.pumpWidget(on(null));
+    await tester.pumpAndSettle();
+    expect(values.last, 0);
+  });
 }
 
 /// Glass as it paints: it looks for the backdrop it shares its reads with,

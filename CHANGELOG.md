@@ -86,6 +86,11 @@
   row grows to fit it; the items' labels and icons, the inline title and the
   search fields stop growing at the extra extra large size; and a tab bar's
   labels keep their 10pt while its badges grow to 16pt.
+* Fix: `GlassBrightness` on a `Glass` follows that glass's own look, as
+  UIKit's content on glass does, including a `Glass.brightness` set on it
+  ([#33](https://github.com/mohamedalsamrai/liquidum/issues/33)). It read
+  the backdrop under it instead, so a label on glass set dark was drawn
+  black over a light backdrop, and a label could disagree with its glass.
 
 ## 1.0.3
 
