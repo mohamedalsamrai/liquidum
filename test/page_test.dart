@@ -1,5 +1,8 @@
+import 'dart:math' as math;
+
 // ignore: deprecated_member_use
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquidum/liquidum.dart';
 
@@ -235,5 +238,152 @@ void main() {
     await tester.pumpAndSettle();
     expect(text.text, '');
     expect(glass(tester), contains(const Rect.fromLTWH(28, 880, 384, 48)));
+  });
+
+  group('A tap on the status bar', () {
+    // iOS tells the app through the status bar channel, as when the user
+    // taps it.
+    Future<void> tapStatusBar(WidgetTester tester) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        SystemChannels.statusBar.name,
+        SystemChannels.statusBar.codec.encodeMethodCall(
+          const MethodCall('handleScrollToTop'),
+        ),
+        (ByteData? _) {},
+      );
+    }
+
+    Widget list(ScrollController controller, String name) => GlassPage(
+      title: name,
+      child: ListView.builder(
+        controller: controller,
+        itemCount: 200,
+        itemExtent: 44,
+        itemBuilder: (BuildContext context, int i) => Text('$name $i'),
+      ),
+    );
+
+    testWidgets("scrolls the page to its top, as UIKit's", (
+      WidgetTester tester,
+    ) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await pump(tester, list(controller, 'Rows'));
+      controller.jumpTo(1200);
+      await tester.pump();
+
+      await tapStatusBar(tester);
+      await tester.pump();
+      // UIKit's (iOS 26.5): 0.2 e^-16t + 0.8 e^-9t of the distance is left
+      // after t seconds, and it settles after about 0.9s from 1200pt.
+      double left(double t) =>
+          1200 * (0.2 * math.exp(-16 * t) + 0.8 * math.exp(-9 * t));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(controller.offset, closeTo(left(0.1), 6));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(controller.offset, closeTo(left(0.3), 3));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(controller.offset, greaterThan(0));
+      expect(controller.offset, lessThan(1));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(controller.offset, 0);
+    });
+
+    testWidgets('scrolls only the page on screen', (WidgetTester tester) async {
+      final under = ScrollController();
+      final over = ScrollController();
+      addTearDown(under.dispose);
+      addTearDown(over.dispose);
+      await pump(tester, list(under, 'Under'));
+      under.jumpTo(600);
+      Navigator.of(tester.element(find.text('Under 14'))).push(
+        CupertinoPageRoute<void>(
+          builder: (BuildContext context) => list(over, 'Over'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      over.jumpTo(400);
+      await tester.pump();
+
+      await tapStatusBar(tester);
+      await tester.pumpAndSettle();
+      expect(over.offset, 0);
+      // The page under it stays where it was, also once it shows again.
+      Navigator.of(tester.element(find.text('Over 0'))).pop();
+      await tester.pumpAndSettle();
+      expect(under.offset, 600);
+    });
+
+    for (final (String name, GlassSheetDetent detent)
+        in <(String, GlassSheetDetent)>[
+          ('medium', GlassSheetDetent.medium),
+          ('large', GlassSheetDetent.large),
+        ]) {
+      testWidgets('scrolls a page in a $name sheet, not the page under it, as '
+          "UIKit's", (WidgetTester tester) async {
+        final under = ScrollController();
+        final inSheet = ScrollController();
+        addTearDown(under.dispose);
+        addTearDown(inSheet.dispose);
+        await pump(tester, list(under, 'Under'));
+        under.jumpTo(600);
+        await tester.pump();
+        showGlassSheet<void>(
+          context: tester.element(find.text('Under 14')),
+          detents: <GlassSheetDetent>[detent],
+          builder: (BuildContext context) => list(inSheet, 'Sheet'),
+        );
+        await tester.pumpAndSettle();
+        inSheet.jumpTo(400);
+        await tester.pump();
+
+        await tapStatusBar(tester);
+        await tester.pumpAndSettle();
+        expect(inSheet.offset, 0);
+        expect(under.offset, 600);
+      });
+    }
+
+    testWidgets('scrolls only the tab that is shown', (
+      WidgetTester tester,
+    ) async {
+      final first = ScrollController();
+      final second = ScrollController();
+      addTearDown(first.dispose);
+      addTearDown(second.dispose);
+      final tabs = GlassTabController();
+      addTearDown(tabs.dispose);
+      await pump(
+        tester,
+        GlassTabScaffold(
+          controller: tabs,
+          tabs: <GlassTab>[
+            GlassTab(
+              icon: CupertinoIcons.house,
+              label: 'First',
+              page: list(first, 'First'),
+            ),
+            GlassTab(
+              icon: CupertinoIcons.star,
+              label: 'Second',
+              page: list(second, 'Second'),
+            ),
+          ],
+        ),
+      );
+      first.jumpTo(500);
+      tabs.index = 1;
+      await tester.pumpAndSettle();
+      second.jumpTo(300);
+      await tester.pump();
+
+      await tapStatusBar(tester);
+      await tester.pumpAndSettle();
+      expect(second.offset, 0);
+      // The hidden tab stays where it was, also once it shows again.
+      tabs.index = 0;
+      await tester.pumpAndSettle();
+      expect(first.offset, 500);
+    });
   });
 }

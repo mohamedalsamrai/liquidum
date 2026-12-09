@@ -69,6 +69,13 @@
   is where it is drawn, for screen readers and its text: it stayed where the
   search circle had been, off the screen
   ([#24](https://github.com/mohamedalsamrai/liquidum/issues/24)).
+* Fix: a tap on the status bar scrolls a `GlassPage` to its top, as UIKit
+  scrolls a scroll view: quickly, then settling, in about 0.7 to 1s
+  depending on the distance, as measured on iOS 26.5. Only the page in
+  front scrolls: the one on screen, or one in a sheet over it, not a page
+  under it or in a hidden tab. Tapping the
+  selected tab again on its first page still does nothing, as in UIKit
+  ([#27](https://github.com/mohamedalsamrai/liquidum/issues/27)).
 
 ## 1.0.3
 
