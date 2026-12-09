@@ -212,6 +212,71 @@ void main() {
     expect(find.text('Detail'), findsOneWidget);
   });
 
+  for (final otherIsPage in <bool>[true, false]) {
+    testWidgets(
+      "a tab's page has its title back after a page over the tabs pops "
+      'with another tab selected${otherIsPage ? '' : ', not a GlassPage'}',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(440, 956);
+        tester.view.devicePixelRatio = 1;
+        tester.view.padding = const FakeViewPadding(top: 62, bottom: 34);
+        addTearDown(tester.view.reset);
+        navigator = GlobalKey<NavigatorState>();
+        final controller = GlassTabController();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          CupertinoApp(
+            navigatorKey: navigator,
+            home: GlassTabScaffold(
+              controller: controller,
+              tabs: <GlassTab>[
+                GlassTab(
+                  icon: CupertinoIcons.house,
+                  label: 'Home',
+                  page: GlassPage(
+                    title: 'List',
+                    largeTitle: false,
+                    actions: icons(<IconData>[CupertinoIcons.add]),
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+                GlassTab(
+                  icon: CupertinoIcons.star,
+                  label: 'Other',
+                  page: otherIsPage
+                      ? GlassPage(
+                          title: 'Saved',
+                          largeTitle: false,
+                          child: const SizedBox.expand(),
+                        )
+                      : const SizedBox.expand(),
+                ),
+              ],
+            ),
+          ),
+        );
+        // The push fades the first tab's title; the other tab is selected
+        // under the page; the page goes, revealing the other tab.
+        push(icons(<IconData>[CupertinoIcons.share]));
+        await tester.pumpAndSettle();
+        controller.index = 1;
+        await tester.pumpAndSettle();
+        navigator.currentState!.pop();
+        await tester.pumpAndSettle();
+        controller.index = 0;
+        await tester.pumpAndSettle();
+        final Iterable<Opacity> fades = tester.widgetList<Opacity>(
+          find.ancestor(of: find.text('List'), matching: find.byType(Opacity)),
+        );
+        expect(
+          fades.where((Opacity o) => o.opacity < 1),
+          isEmpty,
+          reason: "the first tab's title shows again",
+        );
+      },
+    );
+  }
+
   testWidgets('a platter on one page only melts into its neighbor', (
     WidgetTester tester,
   ) async {

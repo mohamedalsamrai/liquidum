@@ -342,6 +342,8 @@ class _GlassPageState extends State<GlassPage>
     dampingRatio: 1,
     value: 1,
   );
+  // The page whose title this page's push faded: the page under it then.
+  _GlassPageState? _faded;
   ModalRoute<Object?>? _route;
   final GlobalKey _pageKey = GlobalKey();
   final GlobalKey _barKey = GlobalKey();
@@ -542,6 +544,7 @@ class _GlassPageState extends State<GlassPage>
       below._title
         ..configure(_BarMotion.titleUnderResponse, 1)
         ..target = 0;
+      _faded = below;
     } else {
       _title
         ..configure(_BarMotion.titleLeavingResponse, 1)
@@ -999,6 +1002,18 @@ class _GlassPageState extends State<GlassPage>
         SchedulerBinding.instance.addPostFrameCallback((_) => below._refresh());
       }
       t.dispose();
+    }
+    // The page whose title this page's push faded has it back, revealed or
+    // not: the pop may have revealed another (over a tab scaffold, another
+    // tab, selected meanwhile), or none.
+    final _GlassPageState? faded = _faded;
+    _faded = null;
+    if (faded != null &&
+        faded.mounted &&
+        faded._coveredBy == null &&
+        faded._title.value < 1) {
+      faded._title.snap(1);
+      SchedulerBinding.instance.addPostFrameCallback((_) => faded._refresh());
     }
     _barTicker.dispose();
     _leaveStack();
