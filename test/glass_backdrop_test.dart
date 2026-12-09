@@ -236,6 +236,55 @@ void main() {
     );
   });
 
+  testWidgets('glass in a backdrop takes that backdrop, not one outside it '
+      "that it is drawn beside", (WidgetTester tester) async {
+    final outside = GlobalKey<GlassBackdropState>();
+    final around = GlobalKey<GlassBackdropState>();
+    final shares = <GlassShare?>[];
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          children: <Widget>[
+            Positioned.fill(
+              child: GlassBackdrop(
+                key: outside,
+                child: const ColoredBox(color: Color(0xFFFFFFFF)),
+              ),
+            ),
+            // Drawn over that one: a backdrop with glass in it.
+            Positioned.fill(
+              child: GlassBackdrop(
+                key: around,
+                child: Stack(
+                  children: <Widget>[
+                    const Positioned.fill(
+                      child: ColoredBox(color: Color(0xFF000000)),
+                    ),
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      width: 100,
+                      height: 40,
+                      child: _SharingGlass(shares),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final RenderBox glass = tester.renderObject(find.byType(_SharingGlass));
+    expect(
+      glassBackdropUnder(glass.localToGlobal(Offset.zero) & glass.size, glass),
+      same(around.currentState),
+      reason: 'it is drawn over the black, not the white under it',
+    );
+    expect(shares.last, isNull, reason: 'in its backdrop, it reads its own');
+  });
+
   testWidgets('glass reads the tab that is shown, not a tab kept out of '
       'sight', (WidgetTester tester) async {
     final tabs = GlassTabController();

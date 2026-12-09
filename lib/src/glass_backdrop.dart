@@ -40,15 +40,28 @@ class GlassBackdrop extends StatefulWidget {
 /// is drawn beside, if it is beside one, else the most recently mounted.
 ///
 /// Beside a backdrop, glass is drawn over it: a page's bar over the page,
-/// not a photo in the page that the page's cards are beside.
+/// and the page's cards over a photo in the page beside them. But glass in
+/// a backdrop is drawn over that backdrop, after any outside it: beside it
+/// counts only within the innermost backdrop that holds it.
 GlassBackdropState? glassBackdropUnder(Rect rect, [RenderObject? glass]) {
+  GlassBackdropState? holder;
+  if (glass != null) {
+    for (final GlassBackdropState backdrop in GlassBackdrop._mounted) {
+      if (backdrop._holds(glass) &&
+          (holder == null || holder._holdsBackdrop(backdrop))) {
+        holder = backdrop;
+      }
+    }
+  }
   GlassBackdropState? found;
   GlassBackdropState? beside;
   for (final GlassBackdropState backdrop in GlassBackdrop._mounted) {
     final Rect? bounds = backdrop._bounds;
     if (bounds != null && bounds.overlaps(rect)) {
       found = backdrop;
-      if (glass != null && backdrop._besideOf(glass)) {
+      if (glass != null &&
+          (holder == null || holder._holdsBackdrop(backdrop)) &&
+          backdrop._besideOf(glass)) {
         beside = backdrop;
       }
     }
@@ -175,8 +188,21 @@ class GlassBackdropState extends State<GlassBackdrop> {
     return false;
   }
 
-  // Whether [object] is part of the backdrop.
+  // Whether [other] lies within the backdrop.
+  bool _holdsBackdrop(GlassBackdropState other) {
+    if (identical(other, this) || !other._active) {
+      return false;
+    }
+    final RenderObject? host = other._host.currentContext?.findRenderObject();
+    return host != null && _holds(host);
+  }
+
+  // Whether [object] is part of the backdrop. One leaving the tree holds
+  // nothing (and its render object mustn't be asked for, see [_active]).
   bool _holds(RenderObject object) {
+    if (!_active) {
+      return false;
+    }
     final RenderObject? boundary = _boundary.currentContext?.findRenderObject();
     for (RenderObject? o = object; o != null; o = o.parent) {
       if (identical(o, boundary)) {
