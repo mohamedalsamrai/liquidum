@@ -110,6 +110,28 @@ void main() {
     );
     expect(contentFingerprint(root), isNot(contentFingerprint(root)));
   });
+
+  test("a backdrop's fingerprint changes with a transform changed in place, "
+      'and with whether a follower shows without its leader', () {
+    PictureLayer picture() =>
+        PictureLayer(const Rect.fromLTWH(0, 0, 10, 10))
+          ..picture = _picture(const Rect.fromLTWH(0, 0, 10, 10), 0xFFFF0000);
+    final transform = Matrix4.identity();
+    final follower = FollowerLayer(link: LayerLink())..append(picture());
+    final root = OffsetLayer()
+      ..append(TransformLayer(transform: transform)..append(picture()))
+      ..append(follower);
+    addTearDown(root.dispose);
+
+    final List<Object?> before = contentFingerprint(root);
+    // The layer's own matrix, moved.
+    transform.translateByDouble(1, 0, 0, 1);
+    final List<Object?> movedPrint = contentFingerprint(root);
+    expect(movedPrint, isNot(before));
+    // Unlinked, it is hidden now.
+    follower.showWhenUnlinked = false;
+    expect(contentFingerprint(root), isNot(movedPrint));
+  });
   testWidgets('a pass in a list item is drawn where the item is in each frame '
       'the list scrolls, without painting again', (WidgetTester tester) async {
     final log = _Log();

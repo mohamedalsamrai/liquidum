@@ -50,6 +50,7 @@ import '../shader_program.dart';
 import '../tab_bar/appearance.dart';
 import '../tab_bar/decoration.dart';
 import '../tab_bar/decoration_paint.dart';
+import '../tab_bar/style.dart';
 
 export '../tab_bar/decoration.dart' show GlassDecoration, GlassFill;
 export 'lens_flex.dart' show LensFlex;
@@ -543,17 +544,19 @@ class RenderLiquidLens extends RenderProxyBox {
   }
 
   // The resting pill's color when it is painted opaque, as the shader would
-  // paint it at rest (over nothing of the backdrop); null otherwise.
+  // paint it at rest (over nothing of the backdrop), resolved for the
+  // lens's appearance as the shader's is; null otherwise.
   Color? get _restingColor {
     final GlassDecoration indicator = _indicator;
-    final Color? color = indicator.color;
-    return indicator.fill == GlassFill.paint &&
-            indicator.gradient == null &&
-            color != null &&
-            color.a >= 1 &&
-            _stages == LiquidLens.allStages
-        ? color
-        : null;
+    final Color? given = indicator.color;
+    if (indicator.fill != GlassFill.paint ||
+        indicator.gradient != null ||
+        given == null ||
+        _stages != LiquidLens.allStages) {
+      return null;
+    }
+    final Color color = GlassTabBarStyle.resolve(given, dark: _colors.isDark);
+    return color.a >= 1 ? color : null;
   }
 
   @override

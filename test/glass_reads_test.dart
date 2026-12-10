@@ -69,8 +69,8 @@ void main() {
     expect(heavies.debugRegions.single.getBounds().width, greaterThan(200));
   });
 
-  testWidgets('glass reads for itself when something it is over is painted '
-      'between it and the first glass, or it is over that glass', (
+  testWidgets('glass reads nothing from before what it is over was painted: '
+      'not over something painted after the first glass, nor over it', (
     WidgetTester tester,
   ) async {
     await _pumpWithShaders(
@@ -106,14 +106,243 @@ void main() {
     );
     final List<ScreenAnchorLayer> anchors = _anchors(tester);
     expect(anchors, hasLength(4));
-    // The first draws only its glass pass; each of the others its frost and
-    // its glass, from reads of its own.
-    expect(_filters(anchors[0]), hasLength(1));
-    for (final ScreenAnchorLayer a in anchors.skip(1)) {
+    BackdropKey? read(ScreenAnchorLayer a) => _filters(a).last.backdropKey;
+    final BackdropKey? first = read(anchors[0]);
+    expect(first, isNotNull);
+    // Neither shares the first glass's read, taken before the box and the
+    // first glass were drawn. (They may share one of their own, taken
+    // after both: its frost is drawn after the first glass.)
+    expect(read(anchors[1]), isNot(first));
+    expect(read(anchors[2]), isNot(first));
+    final List<Layer> order = tester.layers.toList();
+    for (final ScreenSlotLayer slot
+        in tester.layers.whereType<ScreenSlotLayer>()) {
+      if (identical(slot.anchor, anchors[1]) ||
+          identical(slot.anchor, anchors[2])) {
+        expect(order.indexOf(slot), greaterThan(order.indexOf(anchors[0])));
+      }
+    }
+    // Under a decoration of its own, it reads for itself.
+    expect(_filters(anchors[3]), hasLength(3));
+    expect(read(anchors[3]), isNull);
+  });
+
+  testWidgets('glass in different items of a list shares its reads', (
+    WidgetTester tester,
+  ) async {
+    await _pumpWithShaders(
+      tester,
+      CupertinoApp(
+        home: ListView(
+          children: <Widget>[
+            SizedBox(
+              height: 100,
+              child: Stack(
+                children: <Widget>[
+                  Positioned(left: 10, top: 10, child: glass(const Key('a'))),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: <Widget>[
+                glass(const Key('b')),
+                const SizedBox(width: 20),
+                glass(const Key('c')),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    final List<ScreenAnchorLayer> anchors = _anchors(tester);
+    expect(anchors, hasLength(3));
+    final Set<BackdropKey?> reads = <BackdropKey?>{
+      for (final ScreenAnchorLayer a in anchors) _filters(a).single.backdropKey,
+    };
+    expect(reads, hasLength(1));
+    expect(reads.single, isNotNull);
+  });
+
+  testWidgets('glass under a fill of its own, under something moved over it, '
+      'or in a group drawing two sets of passes reads for itself', (
+    WidgetTester tester,
+  ) async {
+    await _pumpWithShaders(
+      tester,
+      CupertinoApp(
+        home: Stack(
+          children: <Widget>[
+            Positioned(left: 0, top: 100, child: glass(const Key('first'))),
+            // Laid out at 0, painted at 100: under the second.
+            Positioned(
+              left: 0,
+              top: 100,
+              child: Transform.translate(
+                offset: const Offset(100, 0),
+                child: const ColoredBox(
+                  color: Color(0xFFFF0000),
+                  child: SizedBox(width: 20, height: 20),
+                ),
+              ),
+            ),
+            Positioned(left: 100, top: 100, child: glass(const Key('moved'))),
+            Positioned(
+              left: 200,
+              top: 100,
+              child: ColoredBox(
+                color: const Color(0xFF00FF00),
+                child: glass(const Key('filled')),
+              ),
+            ),
+            // Regular glass and clear glass: two sets of passes.
+            Positioned(
+              left: 0,
+              top: 300,
+              child: GlassGroup(
+                child: Row(
+                  children: <Widget>[
+                    glass(const Key('regular')),
+                    const SizedBox(width: 40),
+                    const Glass(
+                      style: GlassStyle.clear,
+                      child: SizedBox(width: 60, height: 40),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final List<ScreenAnchorLayer> anchors = _anchors(tester);
+    expect(anchors, hasLength(5));
+    BackdropKey? read(ScreenAnchorLayer a) => _filters(a).last.backdropKey;
+    // Not the first glass's read, taken before the box was drawn under it.
+    expect(read(anchors[1]), isNot(read(anchors[0])));
+    // Its own reads.
+    for (final ScreenAnchorLayer a in anchors.skip(2)) {
       final List<BackdropFilterLayer> passes = _filters(a);
       expect(passes, hasLength(3));
       expect(passes.last.backdropKey, isNull);
     }
+  });
+
+  testWidgets('glass sharing with glass no longer drawn, or drawn under a '
+      'clip of its own, reads for itself in that frame, and then', (
+    WidgetTester tester,
+  ) async {
+    final hidden = ValueNotifier<bool>(false);
+    addTearDown(hidden.dispose);
+    await _pumpWithShaders(
+      tester,
+      CupertinoApp(
+        home: Center(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              ValueListenableBuilder<bool>(
+                valueListenable: hidden,
+                builder: (BuildContext context, bool h, Widget? child) =>
+                    Offstage(offstage: h, child: child),
+                child: glass(const Key('a')),
+              ),
+              const SizedBox(width: 20),
+              // Kept as drawn while the first glass leaves.
+              RepaintBoundary(child: glass(const Key('b'))),
+            ],
+          ),
+        ),
+      ),
+    );
+    // Its frost is drawn before it, cut only where it is: by itself, or in
+    // a slot drawn first and under no clip it isn't under.
+    void expectFrostFor(ScreenAnchorLayer anchor) {
+      if (_filters(anchor).length == 3) {
+        return;
+      }
+      final ScreenSlotLayer slot = tester.layers
+          .whereType<ScreenSlotLayer>()
+          .singleWhere((ScreenSlotLayer s) => identical(s.anchor, anchor));
+      expect(slot.attached, isTrue);
+      expect(drawnBefore(slot, anchor), isTrue);
+      expect(clippedApart(slot, anchor), isFalse);
+    }
+
+    expect(_anchors(tester), hasLength(2));
+    expect(_filters(_anchors(tester).last), hasLength(1));
+    hidden.value = true;
+    await tester.pump();
+    expect(_anchors(tester), hasLength(1));
+    expectFrostFor(_anchors(tester).single);
+    await tester.pump();
+    await tester.pump();
+    expectFrostFor(_anchors(tester).single);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+
+    // The first glass under a clip the other isn't under (a stack's, as it
+    // overflows): the frost it draws for both would be cut.
+    await _pumpWithShaders(
+      tester,
+      CupertinoApp(
+        home: Center(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              SizedBox(
+                width: 60,
+                height: 40,
+                child: Stack(
+                  children: <Widget>[
+                    const Positioned(
+                      left: -10,
+                      top: 0,
+                      child: SizedBox(width: 200, height: 4),
+                    ),
+                    glass(const Key('clipped')),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 20),
+              glass(const Key('beside')),
+            ],
+          ),
+        ),
+      ),
+    );
+    // As it is first composited, and once it has painted again.
+    expectFrostFor(_anchors(tester).last);
+    await tester.pump();
+    await tester.pump();
+    expectFrostFor(_anchors(tester).last);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
+
+  testWidgets('a resting thumb takes its color for the appearance it is in', (
+    WidgetTester tester,
+  ) async {
+    Widget build(Brightness brightness) => MediaQuery(
+      data: MediaQueryData(platformBrightness: brightness),
+      child: CupertinoApp(
+        home: Center(
+          child: GlassSwitch(
+            value: true,
+            // Opaque in the light, see-through in the dark.
+            thumbColor: const CupertinoDynamicColor.withBrightness(
+              color: Color(0xFFFFFFFF),
+              darkColor: Color(0x80FFFFFF),
+            ),
+            onChanged: (_) {},
+          ),
+        ),
+      ),
+    );
+    await _pumpWithShaders(tester, build(Brightness.dark));
+    expect(tester.layers.whereType<BackdropFilterLayer>(), isNotEmpty);
+    await tester.pumpWidget(build(Brightness.light));
+    await tester.pumpAndSettle();
+    expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
   });
 
   testWidgets('glass over a backdrop, blurred alike, draws one heavy blur '
@@ -176,6 +405,60 @@ void main() {
     expect(after.bottom, before.bottom - 30);
   });
 
+  testWidgets('glass over a backdrop under a smooth clip of its own has its '
+      'heavy blur clipped as smooth, apart from glass blurred alike', (
+    WidgetTester tester,
+  ) async {
+    await _pumpWithShaders(
+      tester,
+      CupertinoApp(
+        home: Stack(
+          children: <Widget>[
+            const Positioned.fill(
+              child: GlassBackdrop(child: ColoredBox(color: Color(0xFF808080))),
+            ),
+            Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  glass(const Key('a')),
+                  const SizedBox(width: 20),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: glass(const Key('b')),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final HeavyBlursLayer heavies = tester.layers
+        .whereType<HeavyBlursLayer>()
+        .single;
+    final List<ClipPathLayer> clips = <ClipPathLayer>[
+      for (Layer? l = heavies.firstChild; l != null; l = l.nextSibling)
+        if (l.parent != null) (l as ClipRectLayer).firstChild! as ClipPathLayer,
+    ];
+    // One blur, in two filters: each clipped as its glass is.
+    expect(_filters(heavies), hasLength(2));
+    expect(
+      clips.map((ClipPathLayer c) => c.clipBehavior),
+      unorderedEquals(<Clip>[Clip.hardEdge, Clip.antiAlias]),
+    );
+    final Rect clipped = tester.getRect(find.byKey(const Key('b')));
+    final ClipPathLayer smooth = clips.firstWhere(
+      (ClipPathLayer c) => c.clipBehavior == Clip.antiAlias,
+    );
+    final Rect bounds = smooth.clipPath!.getBounds();
+    expect(bounds.left, moreOrLessEquals(clipped.left));
+    expect(bounds.right, moreOrLessEquals(clipped.right));
+    // Its corners, rounded.
+    expect(smooth.clipPath!.contains(clipped.topLeft.translate(1, 1)), isFalse);
+    expect(smooth.clipPath!.contains(clipped.center), isTrue);
+  });
+
   testWidgets('a resting thumb painted opaque reads nothing behind it; a '
       'see-through or a held one does', (WidgetTester tester) async {
     Widget build(Color thumb) => CupertinoApp(
@@ -205,15 +488,14 @@ void main() {
   });
 }
 
-// Pumps [widget], and again once the shaders it draws with have loaded.
+// Pumps [widget], with the shaders it draws with loaded first.
 Future<void> _pumpWithShaders(WidgetTester tester, Widget widget) async {
+  await tester.runAsync(
+    () => Future.wait(<Future<void>>[
+      for (final String name in ShaderProgram.names) ShaderProgram(name).load(),
+    ]),
+  );
   await tester.pumpWidget(widget);
-  for (var i = 0; i < 20 && _anchors(tester).isEmpty; i++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 20)),
-    );
-    await tester.pump();
-  }
 }
 
 List<ScreenAnchorLayer> _anchors(WidgetTester tester) =>

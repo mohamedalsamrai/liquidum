@@ -145,13 +145,15 @@
   the glass looks like is unchanged:
   * Glass reading how bright a `GlassBackdrop` is no longer draws all the
     glass in it again for that, which cost as much as drawing a frame,
-    many times a second as a page scrolled: the snapshot it reads now
-    holds only what the glass is over. And a backdrop that hasn't changed
-    (a still photo, with glass moving over it) isn't snapshot again.
-  * Glass side by side in a row, column or stack, not over a backdrop's
-    side, now shares its reads of the screen, as glass over a backdrop
-    does: two in all, instead of two for each. On most GPUs each read
-    copies the whole screen.
+    many times a second as a page scrolled: the snapshot of the backdrop
+    it reads now leaves out the glass's own passes. And it is taken again
+    only when what the backdrop draws changes, not while glass moves over
+    a still photo.
+  * Glass side by side in a row, column, stack or list, not over a
+    `GlassBackdrop`, now shares its reads of the screen, as glass over one
+    does: two in all, instead of two for each. Glass with something else
+    painted under it after the first glass of them still reads for
+    itself. On most GPUs each read copies the whole screen.
   * Glass over one backdrop draws its heavy blur once for all of it that
     is blurred alike, instead of once each, four passes apiece.
   * A `GlassSwitch` or `GlassSlider` thumb, or a `GlassSegmentedControl`

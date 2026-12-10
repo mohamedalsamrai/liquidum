@@ -90,9 +90,14 @@ class ScreenAnchorLayer extends ContainerLayer {
     return true;
   }
 
+  /// Called first, before each frame this layer is in is composited: the
+  /// painter can change its passes for that frame (see [drawnBefore]).
+  VoidCallback? beforeComposite;
+
   // Called on every layer before each frame is composited, kept or not.
   @override
   void updateSubtreeNeedsAddToScene() {
+    beforeComposite?.call();
     follow();
     // Under a follower, where it is is known only as the frame is
     // composited: it follows there, every frame.
@@ -321,16 +326,18 @@ class HeavyBlursLayer extends ContainerLayer {
     super.updateSubtreeNeedsAddToScene();
   }
 
-  // One clip and blur for each blur, over the regions of [slots] it blurs.
+  // One clip and blur for each blur, over the regions of [slots] it blurs:
+  // regions under an antialiased clip apart, clipped antialiased as theirs.
   void _place(List<(ScreenSlotLayer, Matrix4, List<_Clip>)> slots) {
-    final regions = <ui.ImageFilter, Path>{};
-    final keys = <ui.ImageFilter, BackdropKey?>{};
+    final regions = <(ui.ImageFilter, bool), Path>{};
+    final keys = <(ui.ImageFilter, bool), BackdropKey?>{};
     for (final (ScreenSlotLayer slot, Matrix4 where, List<_Clip> clips)
         in slots) {
       final GlassPassLayer heavy = slot.heavy!;
-      final ui.ImageFilter filter = heavy.filter!;
-      final Path path = regions[filter] ??= Path();
-      keys[filter] ??= heavy.backdropKey;
+      final bool smooth = clips.any((_Clip c) => c.behavior != Clip.hardEdge);
+      final group = (heavy.filter!, smooth);
+      final Path path = regions[group] ??= Path();
+      keys[group] ??= heavy.backdropKey;
       // Moved, and clipped by rects (a list's viewport): a rect.
       final Offset? shift = _asOffset(where);
       Rect? rect = shift == null ? null : slot.region!;
@@ -351,7 +358,8 @@ class HeavyBlursLayer extends ContainerLayer {
       path.addPath(area.transform(where.storage), Offset.zero);
     }
     var i = 0;
-    for (final MapEntry<ui.ImageFilter, Path> group in regions.entries) {
+    for (final MapEntry<(ui.ImageFilter, bool), Path> group
+        in regions.entries) {
       final ClipRectLayer rect;
       if (i < _groups.length) {
         rect = _groups[i].layer!;
@@ -370,9 +378,11 @@ class HeavyBlursLayer extends ContainerLayer {
       final path = rect.firstChild! as ClipPathLayer;
       final blur = path.firstChild! as GlassPassLayer;
       rect.clipRect = group.value.getBounds();
-      path.clipPath = group.value;
+      path
+        ..clipPath = group.value
+        ..clipBehavior = group.key.$2 ? Clip.antiAlias : Clip.hardEdge;
       blur
-        ..filter = group.key
+        ..filter = group.key.$1
         ..backdropKey = keys[group.key];
       i++;
     }
@@ -793,7 +803,13 @@ void _fingerprint(List<Object?> values, Layer layer) {
     case final BackdropFilterLayer l:
       values.addAll(<Object?>[l, l.filter, l.blendMode]);
     case final TransformLayer l:
-      values.addAll(<Object?>[l, l.transform, l.offset]);
+      // A copy: a matrix changed in place must not change the print kept.
+      final Matrix4? transform = l.transform;
+      values.addAll(<Object?>[
+        l,
+        transform == null ? null : Matrix4.copy(transform),
+        l.offset,
+      ]);
     case final OpacityLayer l:
       values.addAll(<Object?>[l, l.alpha, l.offset]);
     case final ImageFilterLayer l:
@@ -820,7 +836,12 @@ void _fingerprint(List<Object?> values, Layer layer) {
       if (first != null) {
         l.applyTransform(first, transform);
       }
-      values.addAll(<Object?>[l, transform, l.link.leader == null]);
+      values.addAll(<Object?>[
+        l,
+        transform,
+        l.link.leader == null,
+        l.showWhenUnlinked,
+      ]);
     case final ContainerLayer l:
       values.add(l);
     default:
@@ -828,4 +849,59 @@ void _fingerprint(List<Object?> values, Layer layer) {
       return;
   }
   _fingerprintOf(values, layer as ContainerLayer);
+}
+
+/// Whether [a] is composited before [b], both in one layer tree and neither
+/// holding the other.
+bool drawnBefore(Layer a, Layer b) {
+  final up = <Layer>[];
+  for (Layer? l = a; l != null; l = l.parent) {
+    up.add(l);
+  }
+  final Set<Layer> ancestors = up.toSet();
+  if (ancestors.contains(b)) {
+    return false;
+  }
+  Layer below = b;
+  for (ContainerLayer? l = b.parent; l != null; below = l, l = l.parent) {
+    final int at = up.indexOf(l);
+    if (at < 0) {
+      continue;
+    }
+    if (at == 0) {
+      return false;
+    }
+    final Layer aBelow = up[at - 1];
+    for (Layer? c = l.firstChild; c != null; c = c.nextSibling) {
+      if (identical(c, aBelow)) {
+        return true;
+      }
+      if (identical(c, below)) {
+        return false;
+      }
+    }
+    return false;
+  }
+  return false;
+}
+
+/// Whether [a] is under a clip [b] is not under: drawn there, it would be
+/// cut where [b]'s painter isn't.
+bool clippedApart(Layer a, Layer b) {
+  final over = <Layer>{};
+  for (Layer? l = b.parent; l != null; l = l.parent) {
+    over.add(l);
+  }
+  for (ContainerLayer? l = a.parent; l != null; l = l.parent) {
+    if (over.contains(l)) {
+      return false;
+    }
+    if (l is ClipRectLayer ||
+        l is ClipRRectLayer ||
+        l is ClipRSuperellipseLayer ||
+        l is ClipPathLayer) {
+      return true;
+    }
+  }
+  return false;
 }
