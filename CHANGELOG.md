@@ -1,4 +1,4 @@
-## Unreleased
+## 1.1.0
 
 * Fix: a sheet from `showGlassSheet` no longer bounces after every touch on
   its content, a scrolling list's included
