@@ -436,7 +436,7 @@ void main() {
       ..translateByDouble(-anchor.origin.dx, -anchor.origin.dy, 0, 1);
     final clips = <Rect>[
       for (Layer? l = anchor.firstChild; l != null; l = l.nextSibling)
-        if (l is ClipRectLayer)
+        if (l is ClipRectLayer && l.firstChild is! GlassReadLayer)
           MatrixUtils.transformRect(toScreen, l.clipRect!),
     ];
     expect(clips, isNotEmpty);
@@ -445,6 +445,18 @@ void main() {
         expect(_covers(clip, shape), isTrue, reason: '$clip covers $shape');
       }
     }
+    // Its read is taken within its glass, where that is now.
+    final reads = <Rect>[
+      for (Layer? l = anchor.firstChild; l != null; l = l.nextSibling)
+        if (l is ClipRectLayer && l.firstChild is GlassReadLayer)
+          MatrixUtils.transformRect(toScreen, l.clipRect!),
+    ];
+    expect(reads, hasLength(1));
+    expect(
+      shapesNow.any((Rect shape) => _covers(shape, reads.single)),
+      isTrue,
+      reason: '${reads.single} within $shapesNow',
+    );
 
     // Still, it is kept as it was drawn.
     final int settled = created.length;
@@ -663,7 +675,7 @@ List<BackdropFilterLayer> _filters(ContainerLayer layer) {
     child != null;
     child = child.nextSibling
   ) {
-    if (child is BackdropFilterLayer) {
+    if (child is BackdropFilterLayer && child is! GlassReadLayer) {
       found.add(child);
     }
     if (child is ContainerLayer) {

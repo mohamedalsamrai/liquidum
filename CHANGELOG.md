@@ -161,6 +161,19 @@
   * A `GlassSwitch` or `GlassSlider` thumb, or a `GlassSegmentedControl`
     selection, at rest in an opaque color is drawn as the pill it shows,
     without reading what is behind it.
+* Fix: screens with a lot of glass no longer miss frames for the GPU
+  ([#28](https://github.com/mohamedalsamrai/liquidum/issues/28)). Glass
+  computed its shadow, out to 39 points around it, again in every frame,
+  in the pass that draws the glass: on an iPhone that was most of the
+  time a frame of the showcase's Home and Glass tabs took. The shadow is
+  now made once, into a small image, when the glass's shapes change, and
+  painted under the glass, whose pass covers only the glass. In a profile
+  build on an iPhone (60 Hz), scrolling Home went from about 18 to 7.8 ms
+  of raster time a frame, and the Glass tab from about 18 to 6.4: both now
+  draw every frame. On the Android emulator, where reading the screen
+  costs most, it changes little (Home went from 36 to 38 frames a second).
+  What the glass looks like is unchanged. Its light frost also takes one
+  exponential for each pixel, instead of 21.
 
 ## 1.0.3
 

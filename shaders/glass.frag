@@ -15,7 +15,7 @@
 #include <flutter/runtime_effect.glsl>
 
 uniform vec2 uSize;      // capture size in pixels (set by the engine)
-uniform vec4 uPass;      // pass (0 glass; 1 frost; 2 the light blur across, then 3 the frost, its light blur down), pixels per point, shape count, ovalization
+uniform vec4 uPass;      // pass (0 glass; 1 frost; 2 the light blur across, then 3 the frost, its light blur down; -1 the shadow, painted), pixels per point, shape count, ovalization
 uniform vec4 uOptics;    // inner refraction and its height (points), spacing (pixels), refraction (0 to 1)
 uniform vec4 uFace;      // face: luma black and white points, fill alpha, fill gray
 uniform vec4 uRim;       // rim matrix: chroma gain, luma weight, lift; shadow strength
@@ -317,6 +317,34 @@ void main() {
   float nearest;
   int tinted;
   float tintWeight;
+
+  if (uPass.x < -0.5) {
+    // ---- Shadow: an image of it, painted under the glass pass rather than
+    // drawn by it, so that the pass covers only the glass, not its shadow's
+    // reach as well. Black, as much as the glass shades p, wherever the
+    // glass doesn't cover p in full: drawn after the glass's read of what
+    // is behind it, the pass draws the glass over it with the glass's own
+    // alpha, which leaves what lies below as darkened as the pass would.
+    // Smooth, it is made with fewer pixels than the screen's, and drawn
+    // smoothed: it reaches 2 points in under the glass, so that where the
+    // glass leaves a pixel partly uncovered the smoothing has nothing to
+    // take from within it.
+    float shaded = 0.0;
+    float dist = groupAt(p, n, slope, amount, nearest, tinted, tintWeight);
+    if (dist > -2.0 * k && uRim.w > 0.0) {
+      vec2 ns;
+      vec2 slopeS;
+      float amountS;
+      float nearestS;
+      int tintedS;
+      float tintS;
+      float far = groupAt(p - vec2(0.0, uShadow.x * k), ns, slopeS, amountS, nearestS, tintedS, tintS) / k;
+      shaded = uRim.w * nearestS * shadeAt(far, uShadow.xyz, uShadow.w);
+    }
+    fragColor = vec4(0.0, 0.0, 0.0, shaded);
+    return;
+  }
+
   float dist = groupAt(p, n, slope, amount, nearest, tinted, tintWeight);
 
   if (uPass.x > 0.5) {
@@ -348,7 +376,8 @@ void main() {
     // (After the pass across, the input is that pass's: as it was where
     // the light blur doesn't show, and where it does, already blurred
     // across, which only the frost's thin edge takes as sharp.)
-    vec3 sharp = capture(p);
+    // (Within the frost in full, nothing of it shows.)
+    vec3 sharp = frost < 1.0 ? capture(p) : vec3(0.0);
     vec3 light = vec3(0.0);
     if (alpha > 0.0) {
       light = uPass.x > 2.5 ? lightLine(p, vec2(0.0, 1.0), sigma)
@@ -430,17 +459,6 @@ void main() {
     }
     c = vibrantLabels(c, p);
   }
-  float shaded = 0.0;
-  if (a < 1.0 && uRim.w > 0.0) {
-    vec2 ns;
-    vec2 slopeS;
-    float amountS;
-    float nearestS;
-    int tintedS;
-    float tintS;
-    float far = groupAt(p - vec2(0.0, uShadow.x * k), ns, slopeS, amountS, nearestS, tintedS, tintS) / k;
-    shaded = uRim.w * nearestS * shadeAt(far, uShadow.xyz, uShadow.w);
-  }
-  // The shadow darkens what is below, as black over it.
-  fragColor = vec4(c * a, a + (1.0 - a) * shaded);
+  // (Its shadow is painted under it: see the shadow pass.)
+  fragColor = vec4(c * a, a);
 }
