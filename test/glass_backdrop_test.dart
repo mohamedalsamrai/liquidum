@@ -236,53 +236,104 @@ void main() {
     );
   });
 
-  testWidgets('glass in a backdrop takes that backdrop, not one outside it '
-      "that it is drawn beside", (WidgetTester tester) async {
-    final outside = GlobalKey<GlassBackdropState>();
-    final around = GlobalKey<GlassBackdropState>();
-    final shares = <GlassShare?>[];
-    await tester.pumpWidget(
-      Directionality(
-        textDirection: TextDirection.ltr,
-        child: Stack(
-          children: <Widget>[
+  // A white backdrop ([outside]), then drawn over it a backdrop of black
+  // ([around]) with glass in it, and in that one, if [inner], a backdrop
+  // the glass is beside.
+  Widget holding({
+    required GlobalKey<GlassBackdropState> around,
+    required List<GlassShare?> shares,
+    GlobalKey<GlassBackdropState>? outside,
+    GlobalKey<GlassBackdropState>? inner,
+  }) {
+    const black = ColoredBox(color: Color(0xFF000000));
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Stack(
+        children: <Widget>[
+          if (outside != null)
             Positioned.fill(
+              key: const ValueKey<String>('outside'),
               child: GlassBackdrop(
                 key: outside,
                 child: const ColoredBox(color: Color(0xFFFFFFFF)),
               ),
             ),
-            // Drawn over that one: a backdrop with glass in it.
-            Positioned.fill(
-              child: GlassBackdrop(
-                key: around,
-                child: Stack(
-                  children: <Widget>[
-                    const Positioned.fill(
-                      child: ColoredBox(color: Color(0xFF000000)),
-                    ),
-                    Positioned(
-                      left: 0,
-                      top: 0,
-                      width: 100,
-                      height: 40,
-                      child: _SharingGlass(shares),
-                    ),
-                  ],
-                ),
+          Positioned.fill(
+            key: const ValueKey<String>('around'),
+            child: GlassBackdrop(
+              key: around,
+              child: Stack(
+                children: <Widget>[
+                  Positioned.fill(
+                    child: inner == null
+                        ? black
+                        : GlassBackdrop(key: inner, child: black),
+                  ),
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    width: 100,
+                    height: 40,
+                    child: _SharingGlass(shares),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
+  }
+
+  GlassBackdropState? backdropOf(WidgetTester tester) {
     final RenderBox glass = tester.renderObject(find.byType(_SharingGlass));
+    return glassBackdropUnder(
+      glass.localToGlobal(Offset.zero) & glass.size,
+      glass,
+    );
+  }
+
+  testWidgets('glass in a backdrop takes that backdrop, not one outside it '
+      'that it is drawn beside', (WidgetTester tester) async {
+    final outside = GlobalKey<GlassBackdropState>();
+    final around = GlobalKey<GlassBackdropState>();
+    final shares = <GlassShare?>[];
+    await tester.pumpWidget(
+      holding(outside: outside, around: around, shares: shares),
+    );
     expect(
-      glassBackdropUnder(glass.localToGlobal(Offset.zero) & glass.size, glass),
+      backdropOf(tester),
       same(around.currentState),
       reason: 'it is drawn over the black, not the white under it',
     );
     expect(shares.last, isNull, reason: 'in its backdrop, it reads its own');
+  });
+
+  testWidgets('glass in a backdrop takes that backdrop, though the one '
+      'outside it was mounted after it', (WidgetTester tester) async {
+    final outside = GlobalKey<GlassBackdropState>();
+    final around = GlobalKey<GlassBackdropState>();
+    final shares = <GlassShare?>[];
+    await tester.pumpWidget(holding(around: around, shares: shares));
+    // The white one comes later, though drawn under the other.
+    await tester.pumpWidget(
+      holding(outside: outside, around: around, shares: shares),
+    );
+    expect(backdropOf(tester), same(around.currentState));
+    expect(shares.last, isNull);
+  });
+
+  testWidgets('glass in a backdrop takes a backdrop in it that it is drawn '
+      'beside', (WidgetTester tester) async {
+    final outside = GlobalKey<GlassBackdropState>();
+    final around = GlobalKey<GlassBackdropState>();
+    final inner = GlobalKey<GlassBackdropState>();
+    final shares = <GlassShare?>[];
+    await tester.pumpWidget(
+      holding(outside: outside, around: around, inner: inner, shares: shares),
+    );
+    expect(backdropOf(tester), same(inner.currentState));
+    expect(shares.last, isNotNull, reason: "it shares the inner one's reads");
   });
 
   testWidgets('glass reads the tab that is shown, not a tab kept out of '

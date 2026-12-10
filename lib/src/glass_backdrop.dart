@@ -37,12 +37,14 @@ class GlassBackdrop extends StatefulWidget {
 /// The backdrop that lies under [rect], in global logical coordinates, of
 /// those drawn (one kept out of sight, as the page of a tab that is not
 /// shown, lies under no glass): the most recently mounted one that [glass]
-/// is drawn beside, if it is beside one, else the most recently mounted.
+/// is drawn beside, if it is beside one; else the innermost one holding
+/// it, if one does; else the most recently mounted.
 ///
 /// Beside a backdrop, glass is drawn over it: a page's bar over the page,
 /// and the page's cards over a photo in the page beside them. But glass in
-/// a backdrop is drawn over that backdrop, after any outside it: beside it
-/// counts only within the innermost backdrop that holds it.
+/// a backdrop is drawn over that backdrop, after any outside it, mounted
+/// before it or after: beside it counts only within the innermost backdrop
+/// that holds it.
 GlassBackdropState? glassBackdropUnder(Rect rect, [RenderObject? glass]) {
   GlassBackdropState? holder;
   if (glass != null) {
@@ -66,7 +68,11 @@ GlassBackdropState? glassBackdropUnder(Rect rect, [RenderObject? glass]) {
       }
     }
   }
-  return beside ?? found;
+  if (beside != null) {
+    return beside;
+  }
+  final Rect? held = holder?._bounds;
+  return held != null && held.overlaps(rect) ? holder : found;
 }
 
 // Whether [object] is drawn. In the tree, laid out and where it would be,
