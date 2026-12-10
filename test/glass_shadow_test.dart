@@ -129,6 +129,77 @@ void main() {
     expect(debugShadowImagesMade, made + 1);
   });
 
+  testWidgets('the shadow image is kept as glass moves within its group, '
+      'in a list that scrolls inside it', (WidgetTester tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await _pumpWithShaders(
+      tester,
+      CupertinoApp(
+        home: Center(
+          child: GlassGroup(
+            child: SizedBox(
+              width: 300,
+              height: 60,
+              child: ListView(
+                controller: controller,
+                scrollDirection: Axis.horizontal,
+                children: <Widget>[
+                  for (var i = 0; i < 4; i++)
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: GlassButton(label: 'Item $i', onPressed: () {}),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final int made = debugShadowImagesMade;
+    controller.jumpTo(40);
+    await tester.pump();
+    controller.jumpTo(100);
+    await tester.pump();
+    expect(debugShadowImagesMade, made);
+  });
+
+  testWidgets('glass melted together keeps the bulge between its shapes '
+      'within its pass', (WidgetTester tester) async {
+    await _pumpWithShaders(
+      tester,
+      const CupertinoApp(
+        home: Center(
+          child: GlassGroup(
+            spacing: 200,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Glass(child: SizedBox(width: 60, height: 60)),
+                SizedBox(width: 40),
+                Glass(child: SizedBox(width: 60, height: 60)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final ScreenAnchorLayer anchor = _anchors(tester).single;
+    final Rect bounds = tester.getRect(find.byType(Row));
+    final Rect clip = <Rect>[
+      for (Layer? l = anchor.firstChild; l != null; l = l.nextSibling)
+        if (l is ClipRectLayer &&
+            l.firstChild is GlassPassLayer &&
+            l.firstChild is! GlassReadLayer)
+          l.clipRect!,
+    ].single;
+    // Their smooth union bulges out by up to a quarter of the spacing.
+    expect(clip.top, lessThanOrEqualTo(bounds.top - 200 / 4));
+    expect(clip.bottom, greaterThanOrEqualTo(bounds.bottom + 200 / 4));
+  });
+
   testWidgets('the shadow image is kept as glass grows darker or lighter: '
       'it is drawn at the strength it has', (WidgetTester tester) async {
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);

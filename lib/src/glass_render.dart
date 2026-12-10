@@ -808,6 +808,12 @@ class _GlassPasses {
     // (A popover's glass casts none: UIKit masks it to its outline; its
     // own shadow view lies under it.)
     final double shadow = isClear || arrow != null ? 0 : appearance.shadow;
+    // How far past its shapes' bounds glass melting them together may reach:
+    // their smooth union (see the shader's groupAt) bulges out by up to a
+    // quarter of the spacing.
+    final double melt = shapes.where((_GlassShape s) => s.joins).length > 1
+        ? spacing / 4
+        : 0;
 
     // The press: of the shape pressed most (one at a time, as fingers on
     // UIKit's glass), its wash, and its glow (a gaussian of the blurred
@@ -1028,20 +1034,29 @@ class _GlassPasses {
       }
       set(glassPass, 0, toScreen, k, glow);
       if (shadow > 0) {
+        final Rect reach = boundsOf(
+          placedShapes,
+        ).shift(-offset).inflate(_GlassOptics.shadowReach + 2 + melt);
+        // A length to a 256th of a point: shapes moved together within the
+        // owner (in a list that scrolls inside a group) keep their shadow.
+        int q(double v) => (v * 256).round();
         _placeShadow(
           shadowPass,
-          boundsOf(
-            placedShapes,
-          ).shift(-offset).inflate(_GlassOptics.shadowReach + 2),
+          reach,
           offset,
           _shadowRatio,
           shadow,
           <Object?>[
+            q(reach.width),
+            q(reach.height),
             spacing,
             large,
             isClear,
             for (final _GlassShape s in placedShapes) ...<Object?>[
-              s.rect,
+              q(s.rect.left - reach.left),
+              q(s.rect.top - reach.top),
+              q(s.rect.width),
+              q(s.rect.height),
               s.radius,
               s.bottomRadius,
               s.amount,
@@ -1093,9 +1108,9 @@ class _GlassPasses {
       );
     }
 
-    // The glass's own clip, around its shapes (its shadow is painted
-    // under it, out to its reach).
-    Rect glassClip(Rect bounds) => bounds.inflate(2);
+    // The glass's own clip, around its shapes and where they melt together
+    // (its shadow is painted under it, out to its reach).
+    Rect glassClip(Rect bounds) => bounds.inflate(2 + melt);
 
     // The pixel its read is taken at: within its first shape, which the
     // glass pass covers in full.
