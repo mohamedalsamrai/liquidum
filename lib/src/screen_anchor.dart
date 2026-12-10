@@ -583,35 +583,52 @@ class GlassPassLayer extends BackdropFilterLayer {}
 /// glass and puts back what it read: [OffsetLayer.toImage] ran every pass in
 /// the backdrop, each as costly as in a frame, for a picture without any
 /// glass. And unlike [OffsetLayer.toImage], it leaves the layers as they
-/// were composited (it gives none of them a new engine layer).
-ui.Scene contentScene(OffsetLayer root, Rect rect, double ratio) {
-  final builder = ui.SceneBuilder()
-    ..pushTransform(
-      (Matrix4.diagonal3Values(
-        ratio,
-        ratio,
-        1,
-      )..translateByDouble(-rect.left, -rect.top, 0, 1)).storage,
-    );
-  _addContentOf(builder, root);
+/// were composited (it gives none of them a new engine layer). Backdrop
+/// filters reading the screen together (with one [BackdropKey]) still do.
+///
+/// Built with [builder], if given (for tests).
+ui.Scene contentScene(
+  OffsetLayer root,
+  Rect rect,
+  double ratio, {
+  ui.SceneBuilder? builder,
+}) {
+  builder ??= ui.SceneBuilder();
+  builder.pushTransform(
+    (Matrix4.diagonal3Values(
+      ratio,
+      ratio,
+      1,
+    )..translateByDouble(-rect.left, -rect.top, 0, 1)).storage,
+  );
+  _addContentOf(builder, root, <BackdropKey, int>{});
   builder.pop();
   return builder.build();
 }
 
-void _addContentOf(ui.SceneBuilder builder, ContainerLayer layer) {
+void _addContentOf(
+  ui.SceneBuilder builder,
+  ContainerLayer layer,
+  Map<BackdropKey, int> groups,
+) {
   for (
     Layer? child = layer.firstChild;
     child != null;
     child = child.nextSibling
   ) {
-    _addContent(builder, child);
+    _addContent(builder, child, groups);
   }
 }
 
-// [layer] as it adds itself to a scene, glass passes left out.
-void _addContent(ui.SceneBuilder builder, Layer layer) {
+// [layer] as it adds itself to a scene, glass passes left out; [groups],
+// the ids in the scene of the backdrop filters reading the screen together.
+void _addContent(
+  ui.SceneBuilder builder,
+  Layer layer,
+  Map<BackdropKey, int> groups,
+) {
   void under(Object? pushed, ContainerLayer layer) {
-    _addContentOf(builder, layer);
+    _addContentOf(builder, layer, groups);
     if (pushed != null) {
       builder.pop();
     }
@@ -648,13 +665,18 @@ void _addContent(ui.SceneBuilder builder, Layer layer) {
       // Only frosts.
       return;
     case final GlassPassLayer l:
-      _addContentOf(builder, l);
+      _addContentOf(builder, l, groups);
     case final BackdropFilterLayer l:
       final ui.ImageFilter? filter = l.filter;
+      final BackdropKey? key = l.backdropKey;
       under(
         filter == null
             ? null
-            : builder.pushBackdropFilter(filter, blendMode: l.blendMode),
+            : builder.pushBackdropFilter(
+                filter,
+                blendMode: l.blendMode,
+                backdropId: key == null ? null : groups[key] ??= groups.length,
+              ),
         l,
       );
     case final TransformLayer l:
@@ -756,7 +778,7 @@ void _addContent(ui.SceneBuilder builder, Layer layer) {
       l.applyTransform(first, transform);
       under(builder.pushTransform(transform.storage), l);
     case final ContainerLayer l:
-      _addContentOf(builder, l);
+      _addContentOf(builder, l, groups);
     default:
       // A performance overlay, or a layer drawing nothing of the backdrop.
       return;
@@ -801,7 +823,7 @@ void _fingerprint(List<Object?> values, Layer layer) {
     case final GlassPassLayer l:
       values.add(l);
     case final BackdropFilterLayer l:
-      values.addAll(<Object?>[l, l.filter, l.blendMode]);
+      values.addAll(<Object?>[l, l.filter, l.blendMode, l.backdropKey]);
     case final TransformLayer l:
       // A copy: a matrix changed in place must not change the print kept.
       final Matrix4? transform = l.transform;

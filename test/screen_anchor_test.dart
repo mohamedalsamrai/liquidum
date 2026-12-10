@@ -132,6 +132,40 @@ void main() {
     follower.showWhenUnlinked = false;
     expect(contentFingerprint(root), isNot(movedPrint));
   });
+
+  test("a backdrop's content scene keeps an app's backdrop filters that read "
+      'the screen together in one group', () {
+    BackdropFilterLayer filter([BackdropKey? key]) =>
+        BackdropFilterLayer(filter: ui.ImageFilter.blur(sigmaX: 2, sigmaY: 2))
+          ..backdropKey = key;
+    final together = BackdropKey();
+    final root = OffsetLayer()
+      ..append(filter(together))
+      ..append(filter(together))
+      ..append(filter())
+      ..append(filter(BackdropKey()));
+    addTearDown(root.dispose);
+
+    final builder = _BackdropIds();
+    contentScene(
+      root,
+      const Rect.fromLTWH(0, 0, 10, 10),
+      1,
+      builder: builder,
+    ).dispose();
+    final List<int?> ids = builder.ids;
+    expect(ids, hasLength(4));
+    expect(ids[0], isNotNull);
+    expect(ids[1], ids[0], reason: 'read together');
+    expect(ids[2], isNull, reason: 'read alone');
+    expect(ids[3], allOf(isNotNull, isNot(ids[0])), reason: 'another group');
+
+    // Read alone now: it draws differently.
+    final List<Object?> before = contentFingerprint(root);
+    (root.firstChild! as BackdropFilterLayer).backdropKey = null;
+    expect(contentFingerprint(root), isNot(before));
+  });
+
   testWidgets('a pass in a list item is drawn where the item is in each frame '
       'the list scrolls, without painting again', (WidgetTester tester) async {
     final log = _Log();
@@ -540,4 +574,42 @@ ui.Picture _picture(Rect rect, int color) {
   final recorder = ui.PictureRecorder();
   Canvas(recorder).drawRect(rect, Paint()..color = Color(color));
   return recorder.endRecording();
+}
+
+// Builds a scene as a scene builder does, noting the backdrop id of each
+// backdrop filter it is given.
+class _BackdropIds implements ui.SceneBuilder {
+  final ui.SceneBuilder _builder = ui.SceneBuilder();
+  final List<int?> ids = <int?>[];
+
+  @override
+  ui.BackdropFilterEngineLayer pushBackdropFilter(
+    ui.ImageFilter filter, {
+    BlendMode blendMode = BlendMode.srcOver,
+    ui.BackdropFilterEngineLayer? oldLayer,
+    int? backdropId,
+  }) {
+    ids.add(backdropId);
+    return _builder.pushBackdropFilter(
+      filter,
+      blendMode: blendMode,
+      backdropId: backdropId,
+    );
+  }
+
+  @override
+  ui.TransformEngineLayer pushTransform(
+    Float64List matrix4, {
+    ui.TransformEngineLayer? oldLayer,
+  }) => _builder.pushTransform(matrix4);
+
+  @override
+  void pop() => _builder.pop();
+
+  @override
+  ui.Scene build() => _builder.build();
+
+  // The scene in the test needs no more.
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

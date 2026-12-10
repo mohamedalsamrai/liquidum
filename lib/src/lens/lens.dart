@@ -536,6 +536,7 @@ class RenderLiquidLens extends RenderProxyBox {
       LayerHandle<ScreenAnchorLayer>();
   final LayerHandle<ClipRectLayer> _clip = LayerHandle<ClipRectLayer>();
   final LayerHandle<GlassPassLayer> _pass = LayerHandle<GlassPassLayer>();
+  final Paint _restingPaint = Paint();
 
   void _clear() {
     _anchor.layer = null;
@@ -602,7 +603,8 @@ class RenderLiquidLens extends RenderProxyBox {
       paintGlassShadows(canvas, shape, _indicator.shadows, 1);
       canvas.drawRRect(
         shape,
-        Paint()..color = solid.withValues(alpha: _opacity.clamp(0.0, 1.0)),
+        _restingPaint
+          ..color = solid.withValues(alpha: _opacity.clamp(0.0, 1.0)),
       );
       paintGlassInnerShadows(canvas, shape, _indicator.innerShadows, 1);
       return;
