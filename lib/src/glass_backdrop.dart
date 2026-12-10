@@ -1,13 +1,16 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import 'frame_sampler.dart';
 import 'glass.dart' show glassIsDarkOf;
+import 'screen_anchor.dart';
 
 /// Marks the content that glass floats over, so glass can tell how bright it
 /// is (see [GlassBrightness]).
@@ -95,25 +98,45 @@ bool _drawn(RenderObject object) {
 /// right after its content (in [host]'s coordinates), from one read
 /// ([frostKey]); then each glass is drawn where it is, from one read of the
 /// backdrop and all the frost ([glassKey]). Two reads in all, instead of two
-/// for each glass. For Liquidum's glass; not exported.
+/// for each glass. Glass side by side elsewhere shares the same way, its
+/// [frosts] drawn by the first of it ([GlassShare.siblings]). The heavy
+/// blurs of the frost are drawn first, one for each blur ([HeavyBlursLayer]).
+/// For Liquidum's glass; not exported.
 class GlassShare {
   GlassShare._(this._backdrop);
 
-  final GlassBackdropState _backdrop;
+  /// Reads shared by glass side by side elsewhere than over a backdrop's
+  /// side: its [frosts] are drawn by the first of that glass.
+  GlassShare.siblings() : _backdrop = null;
+
+  final GlassBackdropState? _backdrop;
 
   /// The frost's read, and the glass's.
   final BackdropKey frostKey = BackdropKey();
   final BackdropKey glassKey = BackdropKey();
 
-  /// Where the frost of the glass goes.
-  final ContainerLayer frosts = ContainerLayer();
+  /// Where the frost of the glass goes: their heavy blurs first.
+  final ContainerLayer frosts = ContainerLayer()..append(HeavyBlursLayer());
 
   /// The render object [frosts] is drawn by (its coordinates).
-  RenderObject? get host => _backdrop._host.currentContext?.findRenderObject();
+  RenderObject? get host => _backdrop?._host.currentContext?.findRenderObject();
 
-  // The glass that shares this frame, where they are (global).
-  int _frame = -1;
+  // The glass that shares this frame, where they are (global): cleared as
+  // the frame ends. (A count of frames, kept after each frame is drawn,
+  // gives the first two frames after it starts the same number.)
   final List<Rect> _claimed = <Rect>[];
+  bool _clearing = false;
+
+  void _claim(Rect rect) {
+    _claimed.add(rect);
+    if (!_clearing) {
+      _clearing = true;
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        _claimed.clear();
+        _clearing = false;
+      });
+    }
+  }
 }
 
 /// The reads [glass] (at [rect], in global logical coordinates) can share
@@ -159,18 +182,12 @@ GlassShare? glassShareFor(RenderObject glass, Rect rect) {
       MatrixUtils.getAsTranslation(glass.getTransformTo(host)) == null) {
     return null;
   }
-  final int frame = GlassBackdropState._frames;
-  if (share._frame != frame) {
-    share
-      .._frame = frame
-      .._claimed.clear();
-  }
   for (final Rect other in share._claimed) {
     if (other.overlaps(rect)) {
       return null;
     }
   }
-  share._claimed.add(rect);
+  share._claim(rect);
   return share;
 }
 
@@ -282,6 +299,10 @@ class GlassBackdropState extends State<GlassBackdrop> {
     }
   }
 
+  /// How many snapshots backdrops have drawn (and read back), for tests.
+  @visibleForTesting
+  static int debugSnapshotsDrawn = 0;
+
   // The last snapshot, and the one being taken. Every reader shares them:
   // the backdrop is snapshot at most once per drawn frame, and one at a
   // time, however many glasses read it (each snapshot paints the whole
@@ -334,6 +355,14 @@ class GlassBackdropState extends State<GlassBackdrop> {
     final int frame = _frames;
     // Where the backdrop is, read now: it may be gone once the snapshot is.
     final Offset origin = object.localToGlobal(Offset.zero);
+    // Unchanged (a still photo, with glass moving over it), it is the last
+    // snapshot again, moved: no drawing it again, nor reading it back.
+    final List<Object?> content = object.content;
+    final _Snapshot? last = _last;
+    if (last != null && listEquals(last.content, content)) {
+      return last.at(frame, origin);
+    }
+    debugSnapshotsDrawn++;
     final ui.Image image = await object.snapshot(
       Offset.zero & object.size,
       _ratio,
@@ -343,7 +372,7 @@ class GlassBackdropState extends State<GlassBackdrop> {
       if (data == null) {
         return null;
       }
-      return _Snapshot(frame, origin, image.width, image.height, data);
+      return _Snapshot(frame, origin, image.width, image.height, data, content);
     } finally {
       image.dispose();
     }
@@ -425,9 +454,25 @@ class _RenderBackdropBoundary extends RenderProxyBox {
   @override
   bool get isRepaintBoundary => true;
 
-  /// [rect] (local) of what was last painted, at [ratio] pixels per point.
-  Future<ui.Image> snapshot(Rect rect, double ratio) =>
-      (layer! as OffsetLayer).toImage(rect, pixelRatio: ratio);
+  /// What [snapshot] would show (see [contentFingerprint]), and at what size.
+  List<Object?> get content => <Object?>[
+    size,
+    ...contentFingerprint(layer! as OffsetLayer),
+  ];
+
+  /// [rect] (local) of what was last painted, without the glass in it (see
+  /// [contentScene]), at [ratio] pixels per point.
+  Future<ui.Image> snapshot(Rect rect, double ratio) async {
+    final ui.Scene scene = contentScene(layer! as OffsetLayer, rect, ratio);
+    try {
+      return await scene.toImage(
+        math.max(1, (rect.width * ratio).ceil()),
+        math.max(1, (rect.height * ratio).ceil()),
+      );
+    } finally {
+      scene.dispose();
+    }
+  }
 }
 
 /// Picks light or dark glass for what is behind it, the way iOS bars do: it
@@ -577,13 +622,28 @@ class _GlassBrightnessState extends State<GlassBrightness>
 /// A coarse snapshot of a backdrop, [GlassBackdropState._ratio] pixels per
 /// point, taken after drawn frame [frame] with the backdrop at [origin].
 class _Snapshot {
-  _Snapshot(this.frame, this.origin, this.width, this.height, this.data);
+  _Snapshot(
+    this.frame,
+    this.origin,
+    this.width,
+    this.height,
+    this.data,
+    this.content,
+  );
 
   final int frame;
   final Offset origin;
   final int width;
   final int height;
   final ByteData data;
+
+  /// What it shows (see [contentFingerprint]), and at what size.
+  final List<Object?> content;
+
+  /// This one, as of [frame], with its backdrop at [origin]: what it shows
+  /// is unchanged.
+  _Snapshot at(int frame, Offset origin) =>
+      _Snapshot(frame, origin, width, height, data, content);
 
   /// Mean luma over the pixels [area] (global logical) touches.
   double? meanLuma(Rect area) {

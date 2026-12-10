@@ -13,6 +13,7 @@ import 'package:flutter/widgets.dart';
 import '../dynamic_type.dart';
 import '../frame_sampler.dart';
 import '../glass_backdrop.dart';
+import '../screen_anchor.dart' show GlassPassLayer;
 import '../shader_program.dart';
 import 'appearance.dart';
 import 'debug.dart';
@@ -1278,24 +1279,20 @@ class _RenderGlassTabBar extends RenderBox
   final BackdropKey _lensOwnCapture = BackdropKey();
 
   final LayerHandle<ClipRectLayer> _barClip = LayerHandle<ClipRectLayer>();
-  final LayerHandle<BackdropFilterLayer> _barPass =
-      LayerHandle<BackdropFilterLayer>();
+  final LayerHandle<GlassPassLayer> _barPass = LayerHandle<GlassPassLayer>();
   final LayerHandle<ClipRectLayer> _lensClip = LayerHandle<ClipRectLayer>();
-  final LayerHandle<BackdropFilterLayer> _lensPass =
-      LayerHandle<BackdropFilterLayer>();
+  final LayerHandle<GlassPassLayer> _lensPass = LayerHandle<GlassPassLayer>();
   final LayerHandle<ClipRectLayer> _inspectorClip =
       LayerHandle<ClipRectLayer>();
-  final LayerHandle<BackdropFilterLayer> _inspectorPass =
-      LayerHandle<BackdropFilterLayer>();
+  final LayerHandle<GlassPassLayer> _inspectorPass =
+      LayerHandle<GlassPassLayer>();
 
   // The platter's frost, drawn into the backdrop before the passes capture
   // it: two blurs of one capture of its own.
   final BackdropKey _frostCapture = BackdropKey();
   final LayerHandle<ClipPathLayer> _frostClip = LayerHandle<ClipPathLayer>();
-  final LayerHandle<BackdropFilterLayer> _frostHeavy =
-      LayerHandle<BackdropFilterLayer>();
-  final LayerHandle<BackdropFilterLayer> _frostLight =
-      LayerHandle<BackdropFilterLayer>();
+  final LayerHandle<GlassPassLayer> _frostHeavy = LayerHandle<GlassPassLayer>();
+  final LayerHandle<GlassPassLayer> _frostLight = LayerHandle<GlassPassLayer>();
 
   bool get _drawsGlass =>
       (_debugView == GlassTabBarDebugView.none ||
@@ -2076,10 +2073,9 @@ class _RenderGlassTabBar extends RenderBox
           .reduce((Rect a, Rect b) => a.expandToInclude(b))
           .inflate(shadows ? _shadowMargin : 2),
       (PaintingContext context, Offset offset) {
-        final BackdropFilterLayer layer =
-            (_barPass.layer ??= BackdropFilterLayer())
-              ..filter = passFilter(0)
-              ..backdropKey = _sharedCapture;
+        final BackdropFilterLayer layer = (_barPass.layer ??= GlassPassLayer())
+          ..filter = passFilter(0)
+          ..backdropKey = _sharedCapture;
         context.pushLayer(layer, _paintNothing, offset);
       },
       oldLayer: _barClip.layer,
@@ -2118,10 +2114,9 @@ class _RenderGlassTabBar extends RenderBox
       offset,
       lens.inflate(shadows ? _lensShadowMargin : 2),
       (PaintingContext context, Offset offset) {
-        final BackdropFilterLayer layer =
-            (_lensPass.layer ??= BackdropFilterLayer())
-              ..filter = passFilter(1)
-              ..backdropKey = lensCapture;
+        final BackdropFilterLayer layer = (_lensPass.layer ??= GlassPassLayer())
+          ..filter = passFilter(1)
+          ..backdropKey = lensCapture;
         context.pushLayer(layer, _paintNothing, offset);
       },
       oldLayer: _lensClip.layer,
@@ -2148,7 +2143,7 @@ class _RenderGlassTabBar extends RenderBox
       inspector,
       (PaintingContext context, Offset offset) {
         final BackdropFilterLayer layer =
-            (_inspectorPass.layer ??= BackdropFilterLayer())
+            (_inspectorPass.layer ??= GlassPassLayer())
               ..filter = passFilter(2)
               ..backdropKey = lensCapture;
         context.pushLayer(layer, (PaintingContext context, Offset offset) {
@@ -2207,11 +2202,11 @@ class _RenderGlassTabBar extends RenderBox
     final double sigma =
         (reduced ? _reducedFrostSigma : _frostHeavySigma) * scale;
     final BackdropFilterLayer heavyLayer =
-        (_frostHeavy.layer ??= BackdropFilterLayer())
+        (_frostHeavy.layer ??= GlassPassLayer())
           ..filter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma)
           ..backdropKey = _frostCapture;
     final BackdropFilterLayer lightLayer =
-        (_frostLight.layer ??= BackdropFilterLayer())
+        (_frostLight.layer ??= GlassPassLayer())
           ..filter = light
           ..backdropKey = _frostCapture;
     _frostClip.layer = context.pushClipPath(

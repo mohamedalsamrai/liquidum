@@ -136,6 +136,27 @@
   shows through went from 0.9 to 2.9% of their contrast to 0.1 to 0.3%,
   where UIKit's is 0 to 0.1%. Glass in a page keeps its one pass, which
   costs less.
+* Fix: glass draws much faster where the GPU is slow to read the screen,
+  as on Android. In a debug build on the Android emulator (OpenGL ES), the
+  showcase drew 1.86 times as many frames as its tabs scrolled, on a
+  busy machine: Home and the Glass tab 1.9 times, Explore 2.1, Plan 1.5.
+  With the machine idle, Home went from 19 to 35 frames a second, and the
+  Glass tab from 28 to 39 (the lighter tabs were near 60 already). What
+  the glass looks like is unchanged:
+  * Glass reading how bright a `GlassBackdrop` is no longer draws all the
+    glass in it again for that, which cost as much as drawing a frame,
+    many times a second as a page scrolled: the snapshot it reads now
+    holds only what the glass is over. And a backdrop that hasn't changed
+    (a still photo, with glass moving over it) isn't snapshot again.
+  * Glass side by side in a row, column or stack, not over a backdrop's
+    side, now shares its reads of the screen, as glass over a backdrop
+    does: two in all, instead of two for each. On most GPUs each read
+    copies the whole screen.
+  * Glass over one backdrop draws its heavy blur once for all of it that
+    is blurred alike, instead of once each, four passes apiece.
+  * A `GlassSwitch` or `GlassSlider` thumb, or a `GlassSegmentedControl`
+    selection, at rest in an opaque color is drawn as the pill it shows,
+    without reading what is behind it.
 
 ## 1.0.3
 

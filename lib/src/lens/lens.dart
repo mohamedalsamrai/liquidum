@@ -534,13 +534,26 @@ class RenderLiquidLens extends RenderProxyBox {
   final LayerHandle<ScreenAnchorLayer> _anchor =
       LayerHandle<ScreenAnchorLayer>();
   final LayerHandle<ClipRectLayer> _clip = LayerHandle<ClipRectLayer>();
-  final LayerHandle<BackdropFilterLayer> _pass =
-      LayerHandle<BackdropFilterLayer>();
+  final LayerHandle<GlassPassLayer> _pass = LayerHandle<GlassPassLayer>();
 
   void _clear() {
     _anchor.layer = null;
     _clip.layer = null;
     _pass.layer = null;
+  }
+
+  // The resting pill's color when it is painted opaque, as the shader would
+  // paint it at rest (over nothing of the backdrop); null otherwise.
+  Color? get _restingColor {
+    final GlassDecoration indicator = _indicator;
+    final Color? color = indicator.color;
+    return indicator.fill == GlassFill.paint &&
+            indicator.gradient == null &&
+            color != null &&
+            color.a >= 1 &&
+            _stages == LiquidLens.allStages
+        ? color
+        : null;
   }
 
   @override
@@ -576,6 +589,21 @@ class RenderLiquidLens extends RenderProxyBox {
     );
     final double resting = (1 - _lift).clamp(0.0, 1.0);
     final double lifted = (4 * _lift).clamp(0.0, 1.0);
+    // At rest under an opaque painted color, the lens shows that color and
+    // nothing behind it (a resting thumb): drawn as it is, without reading
+    // the backdrop, a read that copies the whole screen on most GPUs.
+    final Color? solid = _restingColor;
+    if (_lift <= 0 && solid != null) {
+      _clear();
+      final Canvas canvas = context.canvas;
+      paintGlassShadows(canvas, shape, _indicator.shadows, 1);
+      canvas.drawRRect(
+        shape,
+        Paint()..color = solid.withValues(alpha: _opacity.clamp(0.0, 1.0)),
+      );
+      paintGlassInnerShadows(canvas, shape, _indicator.innerShadows, 1);
+      return;
+    }
     if (program == null || !ShaderProgram.filtersSupported) {
       _clear();
       _paintPlain(context.canvas, shape, resting, lifted);
@@ -613,7 +641,7 @@ class RenderLiquidLens extends RenderProxyBox {
       // UIKit's small lens's dark highlight matrix (its glass filter's,
       // light; the lift in dark fitted to its thumb over a dark page).
       ..rimShade.set(3.436, 0.859, dark ? -0.034 : -1.2906, _optics.rimShade);
-    final BackdropFilterLayer pass = (_pass.layer ??= BackdropFilterLayer())
+    final BackdropFilterLayer pass = (_pass.layer ??= GlassPassLayer())
       ..backdropKey = _backdropKey ?? _ownCapture;
 
     // The lens's geometry in the capture's pixels: physical pixels of the

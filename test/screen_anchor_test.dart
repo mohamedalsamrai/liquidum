@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
@@ -7,6 +8,108 @@ import 'package:liquidum/src/glass_backdrop.dart';
 import 'package:liquidum/src/screen_anchor.dart';
 
 void main() {
+  testWidgets("a backdrop's content scene leaves out the glass passes and "
+      'keeps what is drawn, without touching the layers', (
+    WidgetTester tester,
+  ) async {
+    // Inverts the colors under it, as a filter of what is behind.
+    const invert = ui.ColorFilter.matrix(<double>[
+      -1, 0, 0, 0, 255, //
+      0, -1, 0, 0, 255, //
+      0, 0, -1, 0, 255, //
+      0, 0, 0, 1, 0, //
+    ]);
+    final root = OffsetLayer();
+    final pass = GlassPassLayer()..filter = invert;
+    final plain = BackdropFilterLayer(filter: invert);
+    root
+      ..append(
+        PictureLayer(const Rect.fromLTWH(0, 0, 30, 10))
+          ..picture = _picture(const Rect.fromLTWH(0, 0, 30, 10), 0xFFFF0000),
+      )
+      // A glass pass, and what is drawn in it: drawn without the pass.
+      ..append(
+        ClipRectLayer(clipRect: const Rect.fromLTWH(0, 0, 10, 10))..append(
+          pass..append(
+            PictureLayer(const Rect.fromLTWH(2, 2, 2, 2))
+              ..picture = _picture(const Rect.fromLTWH(2, 2, 2, 2), 0xFF00FF00),
+          ),
+        ),
+      )
+      // Any other backdrop filter: drawn.
+      ..append(
+        ClipRectLayer(clipRect: const Rect.fromLTWH(10, 0, 10, 10))
+          ..append(plain),
+      )
+      // The frost of glass drawn elsewhere: left out.
+      ..append(
+        ScreenSlotLayer()..append(
+          PictureLayer(
+            const Rect.fromLTWH(20, 0, 10, 10),
+          )..picture = _picture(const Rect.fromLTWH(20, 0, 10, 10), 0xFF0000FF),
+        ),
+      );
+    addTearDown(root.dispose);
+
+    final ui.Scene scene = contentScene(
+      root,
+      const Rect.fromLTWH(0, 0, 30, 10),
+      1,
+    );
+    final ByteData data = (await tester.runAsync(() async {
+      final ui.Image image = await scene.toImage(30, 10);
+      final ByteData? bytes = await image.toByteData();
+      image.dispose();
+      return bytes!;
+    }))!;
+    scene.dispose();
+    int at(int x, int y) {
+      final int i = (y * 30 + x) * 4;
+      return 0xFF000000 |
+          data.getUint8(i) << 16 |
+          data.getUint8(i + 1) << 8 |
+          data.getUint8(i + 2);
+    }
+
+    expect(at(5, 5), 0xFFFF0000, reason: 'the glass pass is left out');
+    expect(at(3, 3), 0xFF00FF00, reason: 'what is drawn in it is kept');
+    expect(at(15, 5), 0xFF00FFFF, reason: 'another backdrop filter is drawn');
+    expect(at(25, 5), 0xFFFF0000, reason: 'the frost slot is left out');
+    // Nothing was added to a scene of the layers' own.
+    expect(root.engineLayer, isNull);
+    expect(pass.engineLayer, isNull);
+    expect(plain.engineLayer, isNull);
+  });
+
+  test("a backdrop's fingerprint changes with what it draws, and only so", () {
+    PictureLayer picture(int color) =>
+        PictureLayer(const Rect.fromLTWH(0, 0, 10, 10))
+          ..picture = _picture(const Rect.fromLTWH(0, 0, 10, 10), color);
+    final root = OffsetLayer();
+    final moved = OffsetLayer();
+    final PictureLayer first = picture(0xFFFF0000);
+    root
+      ..append(moved..append(first))
+      ..append(ScreenSlotLayer()..append(picture(0xFF0000FF)));
+    addTearDown(root.dispose);
+
+    final List<Object?> before = contentFingerprint(root);
+    expect(contentFingerprint(root), before);
+    // Frost it leaves out changes nothing.
+    (root.lastChild! as ScreenSlotLayer).append(picture(0xFF00FF00));
+    expect(contentFingerprint(root), before);
+    // Moved, or drawn again, it changes.
+    moved.offset = const Offset(1, 0);
+    final List<Object?> movedPrint = contentFingerprint(root);
+    expect(movedPrint, isNot(before));
+    first.picture = _picture(const Rect.fromLTWH(0, 0, 10, 10), 0xFFFF0000);
+    expect(contentFingerprint(root), isNot(movedPrint));
+    // A texture changes without its layer: never the same.
+    root.append(
+      TextureLayer(rect: const Rect.fromLTWH(0, 0, 4, 4), textureId: 1),
+    );
+    expect(contentFingerprint(root), isNot(contentFingerprint(root)));
+  });
   testWidgets('a pass in a list item is drawn where the item is in each frame '
       'the list scrolls, without painting again', (WidgetTester tester) async {
     final log = _Log();
@@ -408,4 +511,11 @@ class _CountedAnchor extends ScreenAnchorLayer {
     log.anchorFrames++;
     super.addToScene(builder);
   }
+}
+
+// A picture of [rect] filled with [color].
+ui.Picture _picture(Rect rect, int color) {
+  final recorder = ui.PictureRecorder();
+  Canvas(recorder).drawRect(rect, Paint()..color = Color(color));
+  return recorder.endRecording();
 }

@@ -492,8 +492,7 @@ class _RenderGlassLabel extends RenderBox {
   final LayerHandle<ScreenAnchorLayer> _anchor =
       LayerHandle<ScreenAnchorLayer>();
   final LayerHandle<ClipRectLayer> _clip = LayerHandle<ClipRectLayer>();
-  final LayerHandle<BackdropFilterLayer> _filter =
-      LayerHandle<BackdropFilterLayer>();
+  final LayerHandle<GlassPassLayer> _filter = LayerHandle<GlassPassLayer>();
 
   _GlassPressView? _press;
 
@@ -818,7 +817,7 @@ class _RenderGlassLabel extends RenderBox {
       ..setFloat(12, _offset * c.color.b)
       ..setFloat(13, 0)
       ..setImageSampler(1, mask);
-    final BackdropFilterLayer filter = _filter.layer ??= BackdropFilterLayer();
+    final BackdropFilterLayer filter = _filter.layer ??= GlassPassLayer();
     // The mask's box in capture pixels: the label's box on screen, where it
     // is as each frame is composited (see ScreenAnchorLayer).
     final Rect glyphs = _bounds;

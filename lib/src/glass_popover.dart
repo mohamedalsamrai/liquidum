@@ -424,8 +424,8 @@ class _RenderPopoverLayout extends RenderShiftedBox {
   _PopoverPlace? _place;
 
   final LayerHandle<ClipRectLayer> _shadowClip = LayerHandle<ClipRectLayer>();
-  final LayerHandle<BackdropFilterLayer> _shadowLayer =
-      LayerHandle<BackdropFilterLayer>();
+  final LayerHandle<GlassPassLayer> _shadowLayer =
+      LayerHandle<GlassPassLayer>();
   ui.FragmentShader? _shadowShader;
 
   @override
@@ -570,7 +570,7 @@ class _RenderPopoverLayout extends RenderShiftedBox {
       body.inflate(_PopoverMetrics.shadowReach),
       (PaintingContext context, Offset offset) {
         final BackdropFilterLayer layer =
-            (_shadowLayer.layer ??= BackdropFilterLayer())
+            (_shadowLayer.layer ??= GlassPassLayer())
               ..filter = ui.ImageFilter.shader(shader);
         context.pushLayer(
           layer,

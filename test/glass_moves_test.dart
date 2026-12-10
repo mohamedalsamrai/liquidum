@@ -87,9 +87,17 @@ void main() {
   testWidgets("a switch's lens in a scrolled list is placed where it is", (
     WidgetTester tester,
   ) async {
+    // A see-through thumb: at rest, an opaque one reads nothing behind it
+    // and has no pass to place.
     await expectFollowsScroll(
       tester,
-      Center(child: GlassSwitch(value: true, onChanged: (_) {})),
+      Center(
+        child: GlassSwitch(
+          value: true,
+          thumbColor: const Color(0x80FFFFFF),
+          onChanged: (_) {},
+        ),
+      ),
     );
   });
 

@@ -306,13 +306,12 @@ class _GlassPasses {
       LayerHandle<ScreenSlotLayer>();
   final LayerHandle<ClipRectLayer> _slotClip = LayerHandle<ClipRectLayer>();
   final LayerHandle<ClipPathLayer> _plainClip = LayerHandle<ClipPathLayer>();
-  final LayerHandle<BackdropFilterLayer> _frostHeavy =
+  final LayerHandle<BackdropFilterLayer> _plainFilter =
       LayerHandle<BackdropFilterLayer>();
-  final LayerHandle<BackdropFilterLayer> _frostLight =
-      LayerHandle<BackdropFilterLayer>();
+  final LayerHandle<GlassPassLayer> _frostHeavy = LayerHandle<GlassPassLayer>();
+  final LayerHandle<GlassPassLayer> _frostLight = LayerHandle<GlassPassLayer>();
   final LayerHandle<ClipRectLayer> _glassClip = LayerHandle<ClipRectLayer>();
-  final LayerHandle<BackdropFilterLayer> _glassLayer =
-      LayerHandle<BackdropFilterLayer>();
+  final LayerHandle<GlassPassLayer> _glassLayer = LayerHandle<GlassPassLayer>();
   final BackdropKey _frostCapture = BackdropKey();
 
   // The glass's frost in a backdrop's, if there.
@@ -322,19 +321,54 @@ class _GlassPasses {
     _slotClip.layer = null;
   }
 
-  // The reads [owner] (at [rect], global) shares with the other glass over
-  // its backdrop: not when it is on other glass.
-  static GlassShare? _shareFor(RenderObject owner, Rect rect) {
+  // The reads [owner] (at [rect], global; [local] in its own coordinates)
+  // shares: with the other glass over its backdrop, not when it is on other
+  // glass; failing that, with the glass beside it (see _Siblings).
+  GlassShare? _shareFor(RenderObject owner, Rect rect, Rect local) {
     // A popover's glass reads its own shadow under it.
     if (owner is _RenderGlass && owner.arrow != null) {
+      _leaveSiblings();
       return null;
     }
+    var onGlass = false;
     for (RenderObject? o = owner.parent; o != null; o = o.parent) {
       if (o is _RenderGlass || o is _RenderGlassGroup) {
-        return null;
+        onGlass = true;
+        break;
       }
     }
-    return glassShareFor(owner, rect);
+    final GlassShare? share = onGlass ? null : glassShareFor(owner, rect);
+    if (share != null) {
+      _leaveSiblings();
+      return share;
+    }
+    return _shareWithSiblings(owner, local);
+  }
+
+  // The glass this glass shares its reads with, beside it, if any.
+  _Siblings? _siblings;
+  RenderObject? _siblingOwner;
+
+  // Shares [owner]'s reads (its shapes' bounds [local], in its coordinates)
+  // with the glass beside it, when it can.
+  GlassShare? _shareWithSiblings(RenderObject owner, Rect local) {
+    final _Siblings? siblings = _Siblings.join(owner, local);
+    if (!identical(siblings, _siblings)) {
+      _leaveSiblings();
+    }
+    _siblings = siblings;
+    _siblingOwner = siblings == null ? null : owner;
+    return siblings?.share;
+  }
+
+  void _leaveSiblings() {
+    final _Siblings? siblings = _siblings;
+    final RenderObject? owner = _siblingOwner;
+    _siblings = null;
+    _siblingOwner = null;
+    if (siblings != null && owner != null) {
+      siblings.leave(owner);
+    }
   }
 
   // The transforms to [owner] from the glass of each of [shapes] that is
@@ -393,10 +427,12 @@ class _GlassPasses {
   }
 
   void clear() {
+    _leaveSiblings();
     _anchor.layer = null;
     _frostClip.layer = null;
     _removeSlot();
     _plainClip.layer = null;
+    _plainFilter.layer = null;
     _frostHeavy.layer = null;
     _frostLight.layer = null;
     _glassClip.layer = null;
@@ -506,6 +542,7 @@ class _GlassPasses {
       return const <_RenderGlassLabel>{};
     }
     _plainClip.layer = null;
+    _plainFilter.layer = null;
     final _GlassUniforms glassPass = _glassPass ??= _GlassUniforms(
       program.fragmentShader(),
     );
@@ -700,15 +737,15 @@ class _GlassPasses {
     final GlassShare? share = _shareFor(
       owner,
       MatrixUtils.transformRect(toRoot, bounds.shift(-offset)),
+      bounds.shift(-offset),
     );
     final BackdropKey frostKey = share?.frostKey ?? _frostCapture;
-    final BackdropFilterLayer heavy =
-        (_frostHeavy.layer ??= BackdropFilterLayer())..backdropKey = frostKey;
-    final BackdropFilterLayer light =
-        (_frostLight.layer ??= BackdropFilterLayer())..backdropKey = frostKey;
-    final BackdropFilterLayer glass =
-        (_glassLayer.layer ??= BackdropFilterLayer())
-          ..backdropKey = share?.glassKey;
+    final GlassPassLayer heavy = (_frostHeavy.layer ??= GlassPassLayer())
+      ..backdropKey = frostKey;
+    final GlassPassLayer light = (_frostLight.layer ??= GlassPassLayer())
+      ..backdropKey = frostKey;
+    final GlassPassLayer glass = (_glassLayer.layer ??= GlassPassLayer())
+      ..backdropKey = share?.glassKey;
 
     // Where the glass is, for the passes: in the capture's pixels, the
     // physical pixels of the pass the backdrop is captured from. Placed as
@@ -843,21 +880,23 @@ class _GlassPasses {
     if (share == null) {
       _removeSlot();
     } else {
-      // Drawn by the backdrop, with the frost of the other glass over it,
-      // before any of the glass: in the backdrop's coordinates, moved to
-      // where the glass is as each frame is composited.
+      // Drawn by the backdrop (or by the first glass beside it), with the
+      // frost of the other glass over it, before any of the glass: in the
+      // backdrop's coordinates, moved to where the glass is as each frame
+      // is composited. Its heavy blur is drawn with the others blurred
+      // alike (see HeavyBlursLayer), its light one over it here.
       final ScreenSlotLayer slot = (_frostSlot.layer ??= ScreenSlotLayer())
-        ..anchor = anchor;
+        ..anchor = anchor
+        ..heavy = heavy
+        ..region = bounds.shift(-offset);
       final ClipRectLayer clip = _slotClip.layer ??= ClipRectLayer();
       clip
         ..clipRect = bounds.shift(-offset)
         ..clipBehavior = Clip.hardEdge;
-      if (!identical(heavy.parent, clip) || !identical(light.parent, clip)) {
+      if (heavy.parent != null || !identical(light.parent, clip)) {
         heavy.remove();
         light.remove();
-        clip
-          ..append(heavy)
-          ..append(light);
+        clip.append(light);
       }
       if (!identical(clip.parent, slot)) {
         clip.remove();
@@ -867,6 +906,14 @@ class _GlassPasses {
         slot.remove();
         share.frosts.append(slot);
       }
+    }
+
+    // The frost of the glass beside it, when it is the first of that glass.
+    final _Siblings? siblings = _siblings;
+    if (share != null &&
+        siblings != null &&
+        identical(siblings.drawer, owner)) {
+      context.addLayer(siblings.share.frosts);
     }
 
     // Then the glass, over its frost, and its shadow around it: from the
@@ -939,6 +986,7 @@ class _GlassPasses {
     GlassAppearance appearance,
   ) {
     _frostClip.layer = null;
+    _frostHeavy.layer = null;
     _frostLight.layer = null;
     _glassClip.layer = null;
     _glassLayer.layer = null;
@@ -961,7 +1009,7 @@ class _GlassPasses {
       Offset _,
     ) {
       final BackdropFilterLayer layer =
-          (_frostHeavy.layer ??= BackdropFilterLayer())
+          (_plainFilter.layer ??= BackdropFilterLayer())
             ..filter = ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8);
       context.pushLayer(layer, (PaintingContext context, Offset _) {
         context.canvas.drawPath(
@@ -976,6 +1024,220 @@ class _GlassPasses {
   }
 
   static void _paintNothing(PaintingContext context, Offset offset) {}
+}
+
+/// Glass side by side in one row, column or stack (a [RenderFlex],
+/// [RenderStack] or [RenderWrap]: it paints its children in order) that
+/// shares its reads of the screen, as glass over a backdrop's side does
+/// (see [GlassShare]): the frost of all of it is drawn from one read, where
+/// the first of it paints, and its glass reads the screen once, as the
+/// first of it does. On some GPUs each read copies the whole screen.
+///
+/// Glass joins when nothing it reads changes between the first glass's
+/// reads and its own: it lies only moved from the others, over none of
+/// them, and over nothing painted between them; and nothing between it and
+/// the row, column or stack paints under it (a decoration, a painter).
+class _Siblings {
+  _Siblings._() {
+    _frosts.layer = share.frosts;
+  }
+
+  static final Expando<_Siblings> _of = Expando<_Siblings>();
+
+  final GlassShare share = GlassShare.siblings();
+
+  // Kept while the glass shares: the frosts move with the glass drawing
+  // them, and a layer taken out of the tree with no handle is disposed.
+  final LayerHandle<ContainerLayer> _frosts = LayerHandle<ContainerLayer>();
+
+  /// The glass drawing [share]'s frosts, before its own passes: the first
+  /// of the glass in paint order.
+  RenderObject? drawer;
+
+  // The glass sharing, and where it is (the parent's coordinates).
+  final Map<RenderObject, Rect> _members = <RenderObject, Rect>{};
+
+  // The parent the members are children of.
+  late RenderObject _parent;
+
+  /// The glass [owner] (its shapes' bounds [local], in its coordinates)
+  /// shares its reads with, now: null when it reads the screen for itself.
+  static _Siblings? join(RenderObject owner, Rect local) {
+    // The row, column or stack it is in, and the child of it holding it,
+    // with nothing between that paints under the glass.
+    RenderObject child = owner;
+    RenderObject? parent = owner.parent;
+    while (parent != null &&
+        parent is! RenderFlex &&
+        parent is! RenderStack &&
+        parent is! RenderWrap) {
+      if (_paintsUnder(parent)) {
+        return null;
+      }
+      child = parent;
+      parent = parent.parent;
+    }
+    if (parent == null || child is! RenderBox || !child.hasSize) {
+      return null;
+    }
+    final Offset? shift = MatrixUtils.getAsTranslation(
+      owner.getTransformTo(parent),
+    );
+    if (shift == null) {
+      return null;
+    }
+    final Rect here = local.shift(shift);
+    final _Siblings siblings = _of[parent] ??= _Siblings._().._parent = parent;
+    siblings._members.removeWhere(
+      (RenderObject o, Rect _) => !o.attached || !_isUnder(o, parent!),
+    );
+    for (final MapEntry<RenderObject, Rect> other
+        in siblings._members.entries) {
+      if (!identical(other.key, owner) && other.value.overlaps(here)) {
+        siblings.leave(owner);
+        return null;
+      }
+    }
+    final RenderObject? drawer = siblings.drawer;
+    final int index = siblings._indexOf(child);
+    final int drawerIndex = drawer == null
+        ? -1
+        : siblings._indexOfGlass(drawer);
+    // It draws the frosts when it is the first of the glass by its place
+    // (painted first). After it, glass shares when the frosts were drawn
+    // before it in this frame; painted on its own (from behind a repaint
+    // boundary of its own), it reads for itself.
+    if (drawer == null ||
+        identical(drawer, owner) ||
+        drawerIndex < 0 ||
+        !siblings._members.containsKey(drawer) ||
+        index < drawerIndex) {
+      if (drawer != null && !identical(drawer, owner)) {
+        // The others check again what lies between it and them.
+        siblings._repaintOthers(owner);
+      }
+      siblings
+        ..drawer = owner
+        .._drawn();
+    } else if (!siblings._drawnThisFrame ||
+        siblings._paintedBetween(drawerIndex, index, here)) {
+      siblings.leave(owner);
+      return null;
+    }
+    siblings._members[owner] = here;
+    return siblings;
+  }
+
+  // Whether its frosts were drawn in this frame, so far.
+  bool _drawnThisFrame = false;
+
+  void _drawn() {
+    if (!_drawnThisFrame) {
+      _drawnThisFrame = true;
+      SchedulerBinding.instance.addPostFrameCallback(
+        (_) => _drawnThisFrame = false,
+      );
+    }
+  }
+
+  /// [owner] no longer shares: the others draw the frosts again, if it did.
+  void leave(RenderObject owner) {
+    _members.remove(owner);
+    if (identical(drawer, owner)) {
+      drawer = null;
+      share.frosts.remove();
+      _repaintOthers(owner);
+    }
+  }
+
+  // Has the glass sharing, but [owner], paint again next frame.
+  void _repaintOthers(RenderObject owner) {
+    final List<RenderObject> others = <RenderObject>[
+      for (final RenderObject o in _members.keys)
+        if (!identical(o, owner)) o,
+    ];
+    if (others.isEmpty) {
+      return;
+    }
+    SchedulerBinding.instance
+      ..addPostFrameCallback((_) {
+        for (final RenderObject o in others) {
+          if (o.attached) {
+            o.markNeedsPaint();
+          }
+        }
+      })
+      ..ensureVisualUpdate();
+  }
+
+  // The place among the parent's children of [child], -1 if not one.
+  int _indexOf(RenderObject child) {
+    var i = 0;
+    var found = -1;
+    _parent.visitChildren((RenderObject c) {
+      if (identical(c, child)) {
+        found = i;
+      }
+      i++;
+    });
+    return found;
+  }
+
+  // The place of the child holding [glass], -1 if none does now.
+  int _indexOfGlass(RenderObject glass) {
+    RenderObject child = glass;
+    for (RenderObject? o = glass.parent; o != null; o = o.parent) {
+      if (identical(o, _parent)) {
+        return _indexOf(child);
+      }
+      child = o;
+    }
+    return -1;
+  }
+
+  // Whether a child from [from] to before [to] (its places; [from]'s from
+  // its glass on) reaches over [rect]: painted between the first glass's
+  // reads and the glass at [to].
+  bool _paintedBetween(int from, int to, Rect rect) {
+    var i = 0;
+    var over = false;
+    _parent.visitChildren((RenderObject c) {
+      if (i >= from && i < to && c is RenderBox && c.hasSize) {
+        final ParentData? data = c.parentData;
+        final Offset at = data is BoxParentData ? data.offset : Offset.zero;
+        if ((at & c.size).overlaps(rect)) {
+          over = true;
+        }
+      }
+      i++;
+    });
+    return over;
+  }
+
+  static bool _isUnder(RenderObject o, RenderObject parent) {
+    for (RenderObject? p = o.parent; p != null; p = p.parent) {
+      if (identical(p, parent)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Whether [o], between glass and its row, column or stack, paints under
+  // the glass, or puts it where frost drawn elsewhere cannot follow.
+  static bool _paintsUnder(RenderObject o) =>
+      o is RenderDecoratedBox ||
+      o is RenderCustomPaint ||
+      o is RenderPhysicalModel ||
+      o is RenderPhysicalShape ||
+      o is RenderOpacity ||
+      o is RenderAnimatedOpacity ||
+      o is RenderShaderMask ||
+      o is RenderBackdropFilter ||
+      o is RenderFollowerLayer ||
+      o is _RenderGlass ||
+      o is _RenderGlassGroup ||
+      o is ContainerRenderObjectMixin;
 }
 
 /// A [Glass]: alone, it draws its own glass; in a [GlassGroup], the group
