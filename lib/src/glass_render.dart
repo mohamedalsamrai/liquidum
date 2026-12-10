@@ -706,18 +706,6 @@ class _GlassPasses {
         (_frostHeavy.layer ??= BackdropFilterLayer())..backdropKey = frostKey;
     final BackdropFilterLayer light =
         (_frostLight.layer ??= BackdropFilterLayer())..backdropKey = frostKey;
-    // Glass floating over content blurs a light blur wider than the frost
-    // pass's own kernel reaches across, in a pass before it, and down in
-    // it: cut to that kernel, it let the text under a popover, a sheet or
-    // an alert be read. Other glass keeps the one pass, which costs less.
-    final double kNow =
-        devicePixelRatio *
-        (MatrixUtils.transformPoint(toRoot, const Offset(1, 0)) -
-                MatrixUtils.transformPoint(toRoot, Offset.zero))
-            .distance;
-    final bool wide =
-        overlay &&
-        optics.lightSigma * amount * kNow > _GlassOptics.shaderLightLimit;
     final BackdropFilterLayer glass =
         (_glassLayer.layer ??= BackdropFilterLayer())
           ..backdropKey = share?.glassKey;
@@ -732,6 +720,15 @@ class _GlassPasses {
           (MatrixUtils.transformPoint(toScreen, const Offset(1, 0)) -
                   MatrixUtils.transformPoint(toScreen, Offset.zero))
               .distance;
+      // Glass floating over content blurs a light blur wider than the
+      // frost pass's own kernel reaches across, in a pass before it, and
+      // down in it: cut to that kernel, it let the text under a popover, a
+      // sheet or an alert be read. Other glass keeps the one pass, which
+      // costs less. Decided for the scale it is placed at now, as the
+      // shader's sigma is (a transition may scale it as it is composited).
+      final bool wide =
+          overlay &&
+          optics.lightSigma * amount * k > _GlassOptics.shaderLightLimit;
       (double, double, double, double) glow = (0, 0, 0, 0);
       if (pressed >= 0) {
         final _GlassShape shape = placedShapes[pressed];
@@ -1395,6 +1392,9 @@ class _RenderGlassGroup extends RenderProxyBox {
   void paint(PaintingContext context, Offset offset) {
     final regular = <_GlassShape>[];
     final clear = <_GlassShape>[];
+    // Whether a member floats over content (a menu, in its morph's group):
+    // the group's glass then blurs its light blur in full, as the member's.
+    var overlay = false;
     for (final _RenderGlass glass in hub.members) {
       if (!glass.attached || !glass.hasSize || glass.size.isEmpty) {
         continue;
@@ -1408,6 +1408,7 @@ class _RenderGlassGroup extends RenderProxyBox {
       if (amount <= 0) {
         continue;
       }
+      overlay = overlay || glass.overlay;
       (glass.style == GlassStyle.clear ? clear : regular).add(
         _GlassShape(
           rect: rect,
@@ -1457,6 +1458,7 @@ class _RenderGlassGroup extends RenderProxyBox {
                 : appearance,
             spacing: _spacing,
             devicePixelRatio: _devicePixelRatio,
+            overlay: overlay,
           ),
         );
       }
