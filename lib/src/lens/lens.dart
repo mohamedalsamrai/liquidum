@@ -51,6 +51,7 @@ import '../tab_bar/appearance.dart';
 import '../tab_bar/decoration.dart';
 import '../tab_bar/decoration_paint.dart';
 import '../tab_bar/style.dart';
+import '../uniforms.dart';
 
 export '../tab_bar/decoration.dart' show GlassDecoration, GlassFill;
 export 'lens_flex.dart' show LensFlex;
@@ -614,9 +615,7 @@ class RenderLiquidLens extends RenderProxyBox {
       _paintPlain(context.canvas, shape, resting, lifted);
       return;
     }
-    final _LensUniforms u = _uniforms ??= _LensUniforms(
-      program.fragmentShader(),
-    );
+    final _LensUniforms u = _uniforms ??= _LensUniforms.of(program);
 
     // The lens's optics are in its own points: scaled by its flex.
     final double lensScale = math.sqrt(_flexScale.width * _flexScale.height);
@@ -766,33 +765,39 @@ class RenderLiquidLens extends RenderProxyBox {
 
 /// Named bindings into the lens shader.
 class _LensUniforms {
-  _LensUniforms(this.shader)
-    : pass = shader.getUniformVec4('uPass'),
-      lens = shader.getUniformVec4('uLens'),
-      optics = shader.getUniformVec4('uOptics'),
-      lensRim = shader.getUniformVec4('uLensRim'),
-      pill = shader.getUniformVec4('uPill'),
-      show = shader.getUniformVec4('uShow'),
-      inner = shader.getUniformVec4('uInner'),
-      face = shader.getUniformVec4('uFace'),
-      more = shader.getUniformVec4('uMore'),
-      shade = shader.getUniformVec4('uShade'),
-      rimShade = shader.getUniformVec4('uRimShade'),
-      tints = shader.getUniformVec4Array('uTints');
+  _LensUniforms._(this.shader, UniformLayout l)
+    : pass = l.vec4(shader, 'uPass'),
+      lens = l.vec4(shader, 'uLens'),
+      optics = l.vec4(shader, 'uOptics'),
+      lensRim = l.vec4(shader, 'uLensRim'),
+      pill = l.vec4(shader, 'uPill'),
+      show = l.vec4(shader, 'uShow'),
+      inner = l.vec4(shader, 'uInner'),
+      face = l.vec4(shader, 'uFace'),
+      more = l.vec4(shader, 'uMore'),
+      shade = l.vec4(shader, 'uShade'),
+      rimShade = l.vec4(shader, 'uRimShade'),
+      tints = l.vec4s(shader, 'uTints');
+
+  /// A new shader of [program] (the lens shader) and its uniforms.
+  factory _LensUniforms.of(ui.FragmentProgram program) {
+    final ui.FragmentShader shader = program.fragmentShader();
+    return _LensUniforms._(shader, UniformLayout.of(program));
+  }
 
   final ui.FragmentShader shader;
-  final ui.UniformVec4Slot pass;
-  final ui.UniformVec4Slot lens;
-  final ui.UniformVec4Slot optics;
-  final ui.UniformVec4Slot lensRim;
-  final ui.UniformVec4Slot pill;
-  final ui.UniformVec4Slot show;
-  final ui.UniformVec4Slot inner;
-  final ui.UniformVec4Slot face;
-  final ui.UniformVec4Slot more;
-  final ui.UniformVec4Slot shade;
-  final ui.UniformVec4Slot rimShade;
-  final ui.UniformArray<ui.UniformVec4Slot> tints;
+  final Vec4Uniform pass;
+  final Vec4Uniform lens;
+  final Vec4Uniform optics;
+  final Vec4Uniform lensRim;
+  final Vec4Uniform pill;
+  final Vec4Uniform show;
+  final Vec4Uniform inner;
+  final Vec4Uniform face;
+  final Vec4Uniform more;
+  final Vec4Uniform shade;
+  final Vec4Uniform rimShade;
+  final Vec4Uniforms tints;
 
   /// The resting pill's and the lifted lens's tints, each at its gradient's
   /// start and end, along its axis (capture pixels): five slots each, as
