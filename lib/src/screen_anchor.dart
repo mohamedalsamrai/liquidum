@@ -90,9 +90,14 @@ class ScreenAnchorLayer extends ContainerLayer {
     return true;
   }
 
+  /// Called first, before each frame this layer is in is composited: the
+  /// painter can change its passes for that frame (see [drawnBefore]).
+  VoidCallback? beforeComposite;
+
   // Called on every layer before each frame is composited, kept or not.
   @override
   void updateSubtreeNeedsAddToScene() {
+    beforeComposite?.call();
     follow();
     // Under a follower, where it is is known only as the frame is
     // composited: it follows there, every frame.
@@ -126,6 +131,12 @@ class ScreenAnchorLayer extends ContainerLayer {
 class ScreenSlotLayer extends ContainerLayer {
   /// The layer of the painter whose passes these are.
   ScreenAnchorLayer? anchor;
+
+  /// The painter's heavy blur, drawn for it by the [HeavyBlursLayer] before
+  /// it (with those of the other painters blurred alike), over [region] (in
+  /// the painter's coordinates); null when it draws its own.
+  GlassPassLayer? heavy;
+  Rect? region;
 
   // From the painter's coordinates to this layer's parent's, as last drawn;
   // null while it draws nothing.
@@ -239,6 +250,148 @@ class ScreenSlotLayer extends ContainerLayer {
   }
 }
 
+/// The heavy blurs of the [ScreenSlotLayer]s after it in its parent: one
+/// backdrop filter for each blur, over all the regions blurred alike (each
+/// where its slot draws, clipped as it is), instead of one for each slot.
+///
+/// A backdrop filter is drawn in passes of its own, a blur in three more:
+/// glass side by side would draw four for each. Drawn first, from the read
+/// the slots' passes share, as their own heavy blurs were.
+class HeavyBlursLayer extends ContainerLayer {
+  // Each blur's layers, reused frame to frame (kept by handle: a layer
+  // taken out of the tree with none is disposed).
+  final List<LayerHandle<ClipRectLayer>> _groups =
+      <LayerHandle<ClipRectLayer>>[];
+
+  /// The regions it blurs, by blur, as last composited (for tests).
+  @visibleForTesting
+  List<Path> get debugRegions => <Path>[
+    for (final LayerHandle<ClipRectLayer> g in _groups)
+      if (g.layer!.parent != null)
+        (g.layer!.firstChild! as ClipPathLayer).clipPath!,
+  ];
+
+  @override
+  void dispose() {
+    for (final LayerHandle<ClipRectLayer> g in _groups) {
+      g.layer = null;
+    }
+    _groups.clear();
+    super.dispose();
+  }
+
+  // What the regions were last worked out from: kept while it holds.
+  List<Object?> _drawnFrom = const <Object?>[];
+
+  @override
+  void updateSubtreeNeedsAddToScene() {
+    // Where each slot after it is now, clipped as it is, with its blur.
+    final from = <Object?>[];
+    final slots = <(ScreenSlotLayer, Matrix4, List<_Clip>)>[];
+    for (Layer? l = nextSibling; l != null; l = l.nextSibling) {
+      if (l is! ScreenSlotLayer) {
+        continue;
+      }
+      final GlassPassLayer? heavy = l.heavy;
+      final ScreenAnchorLayer? anchor = l.anchor;
+      if (heavy == null || l.region == null || heavy.filter == null) {
+        continue;
+      }
+      if (anchor != null && anchor.attached) {
+        anchor.follow();
+      }
+      final Matrix4? where = l._where();
+      if (where == null) {
+        continue;
+      }
+      final List<_Clip> clips = l._clips();
+      slots.add((l, where, clips));
+      from.addAll(<Object?>[
+        heavy.filter,
+        heavy.backdropKey,
+        l.region,
+        where,
+        clips.length,
+        for (final _Clip clip in clips) ...<Object?>[
+          clip.behavior,
+          clip.source,
+          clip.toPainter,
+        ],
+      ]);
+    }
+    if (!listEquals(from, _drawnFrom)) {
+      _drawnFrom = from;
+      _place(slots);
+    }
+    super.updateSubtreeNeedsAddToScene();
+  }
+
+  // One clip and blur for each blur, over the regions of [slots] it blurs:
+  // regions under an antialiased clip apart, clipped antialiased as theirs.
+  void _place(List<(ScreenSlotLayer, Matrix4, List<_Clip>)> slots) {
+    final regions = <(ui.ImageFilter, bool), Path>{};
+    final keys = <(ui.ImageFilter, bool), BackdropKey?>{};
+    for (final (ScreenSlotLayer slot, Matrix4 where, List<_Clip> clips)
+        in slots) {
+      final GlassPassLayer heavy = slot.heavy!;
+      final bool smooth = clips.any((_Clip c) => c.behavior != Clip.hardEdge);
+      final group = (heavy.filter!, smooth);
+      final Path path = regions[group] ??= Path();
+      keys[group] ??= heavy.backdropKey;
+      // Moved, and clipped by rects (a list's viewport): a rect.
+      final Offset? shift = _asOffset(where);
+      Rect? rect = shift == null ? null : slot.region!;
+      for (final _Clip clip in clips) {
+        final Object shape = clip.shape;
+        rect = rect != null && shape is Rect ? rect.intersect(shape) : null;
+      }
+      if (rect != null) {
+        if (!rect.isEmpty) {
+          path.addRect(rect.shift(shift!));
+        }
+        continue;
+      }
+      Path area = Path()..addRect(slot.region!);
+      for (final _Clip clip in clips) {
+        area = Path.combine(PathOperation.intersect, area, clip.asPath());
+      }
+      path.addPath(area.transform(where.storage), Offset.zero);
+    }
+    var i = 0;
+    for (final MapEntry<(ui.ImageFilter, bool), Path> group
+        in regions.entries) {
+      final ClipRectLayer rect;
+      if (i < _groups.length) {
+        rect = _groups[i].layer!;
+      } else {
+        rect = ClipRectLayer(clipBehavior: Clip.hardEdge);
+        // The path clip within its bounds' rect clip: a path clip alone
+        // right around a backdrop filter moves what it reads by a pixel.
+        final path = ClipPathLayer(clipBehavior: Clip.hardEdge);
+        rect.append(path);
+        path.append(GlassPassLayer());
+        _groups.add(LayerHandle<ClipRectLayer>()..layer = rect);
+      }
+      if (rect.parent == null) {
+        append(rect);
+      }
+      final path = rect.firstChild! as ClipPathLayer;
+      final blur = path.firstChild! as GlassPassLayer;
+      rect.clipRect = group.value.getBounds();
+      path
+        ..clipPath = group.value
+        ..clipBehavior = group.key.$2 ? Clip.antiAlias : Clip.hardEdge;
+      blur
+        ..filter = group.key.$1
+        ..backdropKey = keys[group.key];
+      i++;
+    }
+    for (; i < _groups.length; i++) {
+      _groups[i].layer!.remove();
+    }
+  }
+}
+
 // A clip layer's clip, moved into a painter's coordinates.
 class _Clip {
   const _Clip(this.shape, this.behavior, this.source, this.toPainter);
@@ -301,6 +454,15 @@ class _Clip {
     };
     return _Clip(path.transform(m.storage), behavior, shape, m);
   }
+
+  /// [shape] as a path.
+  Path asPath() => switch (shape) {
+    final Rect r => Path()..addRect(r),
+    final RRect r => Path()..addRRect(r),
+    final RSuperellipse r => Path()..addRSuperellipse(r),
+    final Path p => p,
+    _ => throw StateError('$shape'),
+  };
 
   void push(ui.SceneBuilder builder) {
     switch (shape) {
@@ -403,4 +565,365 @@ Offset? _asOffset(Matrix4 m) {
     return null;
   }
   return Offset(s[12], s[13]);
+}
+
+/// A backdrop filter layer of a glass pass: its filter reads the backdrop
+/// and draws in the screen's physical pixels, where its painter placed it
+/// (see [ScreenAnchorLayer]).
+///
+/// [contentScene] leaves its filter out, and keeps what is drawn in it.
+class GlassPassLayer extends BackdropFilterLayer {}
+
+/// A scene of what [root] last composited within [rect] (in [root]'s
+/// coordinates), at [ratio] pixels per point, without the glass passes in it:
+/// the filters of its [GlassPassLayer]s, and the frosts of [ScreenSlotLayer]s.
+///
+/// For a snapshot of what lies behind glass. A glass pass is placed for the
+/// screen's pixels, so drawn into a snapshot at another scale it misses its
+/// glass and puts back what it read: [OffsetLayer.toImage] ran every pass in
+/// the backdrop, each as costly as in a frame, for a picture without any
+/// glass. And unlike [OffsetLayer.toImage], it leaves the layers as they
+/// were composited (it gives none of them a new engine layer). Backdrop
+/// filters reading the screen together (with one [BackdropKey]) still do.
+///
+/// Built with [builder], if given (for tests).
+ui.Scene contentScene(
+  OffsetLayer root,
+  Rect rect,
+  double ratio, {
+  ui.SceneBuilder? builder,
+}) {
+  builder ??= ui.SceneBuilder();
+  builder.pushTransform(
+    (Matrix4.diagonal3Values(
+      ratio,
+      ratio,
+      1,
+    )..translateByDouble(-rect.left, -rect.top, 0, 1)).storage,
+  );
+  _addContentOf(builder, root, <BackdropKey, int>{});
+  builder.pop();
+  return builder.build();
+}
+
+void _addContentOf(
+  ui.SceneBuilder builder,
+  ContainerLayer layer,
+  Map<BackdropKey, int> groups,
+) {
+  for (
+    Layer? child = layer.firstChild;
+    child != null;
+    child = child.nextSibling
+  ) {
+    _addContent(builder, child, groups);
+  }
+}
+
+// [layer] as it adds itself to a scene, glass passes left out; [groups],
+// the ids in the scene of the backdrop filters reading the screen together.
+void _addContent(
+  ui.SceneBuilder builder,
+  Layer layer,
+  Map<BackdropKey, int> groups,
+) {
+  void under(Object? pushed, ContainerLayer layer) {
+    _addContentOf(builder, layer, groups);
+    if (pushed != null) {
+      builder.pop();
+    }
+  }
+
+  switch (layer) {
+    case final PictureLayer l:
+      final ui.Picture? picture = l.picture;
+      if (picture != null) {
+        builder.addPicture(
+          Offset.zero,
+          picture,
+          isComplexHint: l.isComplexHint,
+          willChangeHint: l.willChangeHint,
+        );
+      }
+    case final TextureLayer l:
+      builder.addTexture(
+        l.textureId,
+        offset: l.rect.topLeft,
+        width: l.rect.width,
+        height: l.rect.height,
+        freeze: l.freeze,
+        filterQuality: l.filterQuality,
+      );
+    case final PlatformViewLayer l:
+      builder.addPlatformView(
+        l.viewId,
+        offset: l.rect.topLeft,
+        width: l.rect.width,
+        height: l.rect.height,
+      );
+    case ScreenSlotLayer() || HeavyBlursLayer():
+      // Only frosts.
+      return;
+    case final GlassPassLayer l:
+      _addContentOf(builder, l, groups);
+    case final BackdropFilterLayer l:
+      final ui.ImageFilter? filter = l.filter;
+      final BackdropKey? key = l.backdropKey;
+      under(
+        filter == null
+            ? null
+            : builder.pushBackdropFilter(
+                filter,
+                blendMode: l.blendMode,
+                backdropId: key == null ? null : groups[key] ??= groups.length,
+              ),
+        l,
+      );
+    case final TransformLayer l:
+      final Matrix4? transform = l.transform;
+      if (transform == null) {
+        return;
+      }
+      under(
+        builder.pushTransform(
+          (Matrix4.translationValues(
+            l.offset.dx,
+            l.offset.dy,
+            0,
+          )..multiply(transform)).storage,
+        ),
+        l,
+      );
+    case final OpacityLayer l:
+      final int? alpha = l.alpha;
+      if (l.firstChild == null || alpha == null) {
+        return;
+      }
+      under(
+        alpha < 255
+            ? builder.pushOpacity(alpha, offset: l.offset)
+            : builder.pushOffset(l.offset.dx, l.offset.dy),
+        l,
+      );
+    case final ImageFilterLayer l:
+      final ui.ImageFilter? filter = l.imageFilter;
+      under(
+        filter == null
+            ? builder.pushOffset(l.offset.dx, l.offset.dy)
+            : builder.pushImageFilter(filter, offset: l.offset),
+        l,
+      );
+    case final OffsetLayer l:
+      under(builder.pushOffset(l.offset.dx, l.offset.dy), l);
+    case final ClipRectLayer l:
+      final Rect? clip = l.clipRect;
+      under(
+        clip == null
+            ? null
+            : builder.pushClipRect(clip, clipBehavior: l.clipBehavior),
+        l,
+      );
+    case final ClipRRectLayer l:
+      final RRect? clip = l.clipRRect;
+      under(
+        clip == null
+            ? null
+            : builder.pushClipRRect(clip, clipBehavior: l.clipBehavior),
+        l,
+      );
+    case final ClipRSuperellipseLayer l:
+      final RSuperellipse? clip = l.clipRSuperellipse;
+      under(
+        clip == null
+            ? null
+            : builder.pushClipRSuperellipse(clip, clipBehavior: l.clipBehavior),
+        l,
+      );
+    case final ClipPathLayer l:
+      final Path? clip = l.clipPath;
+      under(
+        clip == null
+            ? null
+            : builder.pushClipPath(clip, clipBehavior: l.clipBehavior),
+        l,
+      );
+    case final ColorFilterLayer l:
+      final ColorFilter? filter = l.colorFilter;
+      under(filter == null ? null : builder.pushColorFilter(filter), l);
+    case final ShaderMaskLayer l:
+      final Shader? shader = l.shader;
+      final Rect? maskRect = l.maskRect;
+      final BlendMode? blendMode = l.blendMode;
+      under(
+        shader == null || maskRect == null || blendMode == null
+            ? null
+            : builder.pushShaderMask(shader, maskRect, blendMode),
+        l,
+      );
+    case final LeaderLayer l:
+      under(
+        l.offset == Offset.zero
+            ? null
+            : builder.pushOffset(l.offset.dx, l.offset.dy),
+        l,
+      );
+    case final FollowerLayer l:
+      final Layer? first = l.firstChild;
+      if (first == null ||
+          (l.link.leader == null && !(l.showWhenUnlinked ?? true))) {
+        return;
+      }
+      // Where it last put its children, as it was composited.
+      final transform = Matrix4.identity();
+      l.applyTransform(first, transform);
+      under(builder.pushTransform(transform.storage), l);
+    case final ContainerLayer l:
+      _addContentOf(builder, l, groups);
+    default:
+      // A performance overlay, or a layer drawing nothing of the backdrop.
+      return;
+  }
+}
+
+/// What [contentScene] would draw of [root]: values equal for the same
+/// drawing (the layers it draws, by identity, and how they place, clip and
+/// fade what they hold), so that a snapshot of it can be kept until they
+/// change. A texture or a platform view, which change without their layers,
+/// never compares equal.
+List<Object?> contentFingerprint(OffsetLayer root) {
+  final values = <Object?>[];
+  _fingerprintOf(values, root);
+  return values;
+}
+
+// Ends a layer's children in a fingerprint.
+const Object _end = Object();
+
+void _fingerprintOf(List<Object?> values, ContainerLayer layer) {
+  for (
+    Layer? child = layer.firstChild;
+    child != null;
+    child = child.nextSibling
+  ) {
+    _fingerprint(values, child);
+  }
+  values.add(_end);
+}
+
+void _fingerprint(List<Object?> values, Layer layer) {
+  switch (layer) {
+    case final PictureLayer l:
+      values.add(l.picture);
+      return;
+    case TextureLayer() || PlatformViewLayer():
+      values.add(Object());
+      return;
+    case ScreenSlotLayer() || HeavyBlursLayer():
+      return;
+    case final GlassPassLayer l:
+      values.add(l);
+    case final BackdropFilterLayer l:
+      values.addAll(<Object?>[l, l.filter, l.blendMode, l.backdropKey]);
+    case final TransformLayer l:
+      // A copy: a matrix changed in place must not change the print kept.
+      final Matrix4? transform = l.transform;
+      values.addAll(<Object?>[
+        l,
+        transform == null ? null : Matrix4.copy(transform),
+        l.offset,
+      ]);
+    case final OpacityLayer l:
+      values.addAll(<Object?>[l, l.alpha, l.offset]);
+    case final ImageFilterLayer l:
+      values.addAll(<Object?>[l, l.imageFilter, l.offset]);
+    case final OffsetLayer l:
+      values.addAll(<Object?>[l, l.offset]);
+    case final ClipRectLayer l:
+      values.addAll(<Object?>[l, l.clipRect, l.clipBehavior]);
+    case final ClipRRectLayer l:
+      values.addAll(<Object?>[l, l.clipRRect, l.clipBehavior]);
+    case final ClipRSuperellipseLayer l:
+      values.addAll(<Object?>[l, l.clipRSuperellipse, l.clipBehavior]);
+    case final ClipPathLayer l:
+      values.addAll(<Object?>[l, l.clipPath, l.clipBehavior]);
+    case final ColorFilterLayer l:
+      values.addAll(<Object?>[l, l.colorFilter]);
+    case final ShaderMaskLayer l:
+      values.addAll(<Object?>[l, l.shader, l.maskRect, l.blendMode]);
+    case final LeaderLayer l:
+      values.addAll(<Object?>[l, l.offset]);
+    case final FollowerLayer l:
+      final Layer? first = l.firstChild;
+      final transform = Matrix4.identity();
+      if (first != null) {
+        l.applyTransform(first, transform);
+      }
+      values.addAll(<Object?>[
+        l,
+        transform,
+        l.link.leader == null,
+        l.showWhenUnlinked,
+      ]);
+    case final ContainerLayer l:
+      values.add(l);
+    default:
+      values.add(layer);
+      return;
+  }
+  _fingerprintOf(values, layer as ContainerLayer);
+}
+
+/// Whether [a] is composited before [b], both in one layer tree and neither
+/// holding the other.
+bool drawnBefore(Layer a, Layer b) {
+  final up = <Layer>[];
+  for (Layer? l = a; l != null; l = l.parent) {
+    up.add(l);
+  }
+  final Set<Layer> ancestors = up.toSet();
+  if (ancestors.contains(b)) {
+    return false;
+  }
+  Layer below = b;
+  for (ContainerLayer? l = b.parent; l != null; below = l, l = l.parent) {
+    final int at = up.indexOf(l);
+    if (at < 0) {
+      continue;
+    }
+    if (at == 0) {
+      return false;
+    }
+    final Layer aBelow = up[at - 1];
+    for (Layer? c = l.firstChild; c != null; c = c.nextSibling) {
+      if (identical(c, aBelow)) {
+        return true;
+      }
+      if (identical(c, below)) {
+        return false;
+      }
+    }
+    return false;
+  }
+  return false;
+}
+
+/// Whether [a] is under a clip [b] is not under: drawn there, it would be
+/// cut where [b]'s painter isn't.
+bool clippedApart(Layer a, Layer b) {
+  final over = <Layer>{};
+  for (Layer? l = b.parent; l != null; l = l.parent) {
+    over.add(l);
+  }
+  for (ContainerLayer? l = a.parent; l != null; l = l.parent) {
+    if (over.contains(l)) {
+      return false;
+    }
+    if (l is ClipRectLayer ||
+        l is ClipRRectLayer ||
+        l is ClipRSuperellipseLayer ||
+        l is ClipPathLayer) {
+      return true;
+    }
+  }
+  return false;
 }

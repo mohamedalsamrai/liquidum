@@ -87,9 +87,17 @@ void main() {
   testWidgets("a switch's lens in a scrolled list is placed where it is", (
     WidgetTester tester,
   ) async {
+    // A see-through thumb: at rest, an opaque one reads nothing behind it
+    // and has no pass to place.
     await expectFollowsScroll(
       tester,
-      Center(child: GlassSwitch(value: true, onChanged: (_) {})),
+      Center(
+        child: GlassSwitch(
+          value: true,
+          thumbColor: const Color(0x80FFFFFF),
+          onChanged: (_) {},
+        ),
+      ),
     );
   });
 
@@ -446,6 +454,69 @@ void main() {
     expect(placed, hasLength(placings));
   });
 
+  testWidgets('glass in a group, in a list that scrolls inside the group, '
+      'has its heavy blur drawn where it is', (WidgetTester tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await _pumpWithShaders(
+      tester,
+      CupertinoApp(
+        home: Stack(
+          children: <Widget>[
+            const Positioned.fill(
+              child: GlassBackdrop(child: ColoredBox(color: Color(0xFF808080))),
+            ),
+            Center(
+              child: GlassGroup(
+                child: SizedBox(
+                  width: 300,
+                  height: 60,
+                  child: ListView(
+                    controller: controller,
+                    scrollDirection: Axis.horizontal,
+                    children: <Widget>[
+                      for (var i = 0; i < 4; i++)
+                        Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: GlassButton(
+                            label: 'Item $i',
+                            onPressed: () {},
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    // Around the glass, wherever it is (points).
+    Rect glassBounds() {
+      final Finder glass = find.byType(Glass, skipOffstage: false);
+      return <Rect>[
+        for (var i = 0; i < glass.evaluate().length; i++)
+          tester.getRect(glass.at(i)),
+      ].reduce((Rect a, Rect b) => a.expandToInclude(b));
+    }
+
+    final HeavyBlursLayer heavies = tester.layers
+        .whereType<HeavyBlursLayer>()
+        .single;
+    final Rect before = heavies.debugRegions.single.getBounds();
+    expect(_covers(before, glassBounds()), isTrue);
+
+    // The list scrolls; the group is not painted again.
+    controller.jumpTo(100);
+    await tester.pump();
+    final Rect after = heavies.debugRegions.single.getBounds();
+    expect(after, before.shift(const Offset(-100, 0)));
+    expect(_covers(after, glassBounds()), isTrue);
+  });
+
   testWidgets('labels a glass draws, in a list that scrolls inside it, are '
       'placed where they are', (WidgetTester tester) async {
     final controller = ScrollController();
@@ -567,15 +638,14 @@ void main() {
   });
 }
 
-// Pumps [widget], and again once the shaders it draws with have loaded.
+// Pumps [widget], with the shaders it draws with loaded first.
 Future<void> _pumpWithShaders(WidgetTester tester, Widget widget) async {
+  await tester.runAsync(
+    () => Future.wait(<Future<void>>[
+      for (final String name in ShaderProgram.names) ShaderProgram(name).load(),
+    ]),
+  );
   await tester.pumpWidget(widget);
-  for (var i = 0; i < 20 && _anchors(tester).isEmpty; i++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 20)),
-    );
-    await tester.pump();
-  }
 }
 
 List<ScreenAnchorLayer> _anchors(WidgetTester tester) =>

@@ -6,6 +6,60 @@ import 'package:liquidum/src/frame_sampler.dart';
 import 'package:liquidum/src/glass_backdrop.dart';
 
 void main() {
+  testWidgets('a backdrop unchanged since its last snapshot is read without '
+      'drawing it again, where it is now', (WidgetTester tester) async {
+    final key = GlobalKey<GlassBackdropState>();
+    Widget build(double left, Color right) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: Stack(
+        children: <Widget>[
+          Positioned(
+            left: left,
+            top: 0,
+            width: 200,
+            height: 100,
+            child: GlassBackdrop(
+              key: key,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  const Expanded(child: ColoredBox(color: Color(0xFF000000))),
+                  Expanded(child: ColoredBox(color: right)),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    Future<double?> luma(Rect area) async {
+      double? value;
+      await tester.runAsync(() async {
+        value = await key.currentState!.meanLuma(area);
+      });
+      return value;
+    }
+
+    await tester.pumpWidget(build(0, const Color(0xFFFFFFFF)));
+    GlassBackdropState.debugSnapshotsDrawn = 0;
+    const area = Rect.fromLTWH(110, 10, 80, 80);
+    expect(await luma(area), closeTo(1, 0.01));
+    expect(GlassBackdropState.debugSnapshotsDrawn, 1);
+
+    // Moved, its content unchanged: read where it is now, from the same
+    // snapshot (the area now lies over its black half).
+    await tester.pumpWidget(build(100, const Color(0xFFFFFFFF)));
+    expect(await luma(area), closeTo(0, 0.01));
+    expect(GlassBackdropState.debugSnapshotsDrawn, 1);
+
+    // Changed: drawn again.
+    await tester.pumpWidget(build(100, const Color(0xFF808080)));
+    expect(
+      await luma(const Rect.fromLTWH(210, 10, 80, 80)),
+      closeTo(0.5, 0.05),
+    );
+    expect(GlassBackdropState.debugSnapshotsDrawn, 2);
+  });
   testWidgets('glass beside a backdrop shares its reads; glass in it, '
       'elsewhere, or over glass reads its own', (WidgetTester tester) async {
     const inside = Key('inside');

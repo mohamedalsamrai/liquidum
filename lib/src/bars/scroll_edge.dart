@@ -79,8 +79,7 @@ class _RenderScrollEdge extends RenderBox {
   final LayerHandle<ScreenAnchorLayer> _anchor =
       LayerHandle<ScreenAnchorLayer>();
   final LayerHandle<ClipRectLayer> _clip = LayerHandle<ClipRectLayer>();
-  final LayerHandle<BackdropFilterLayer> _filter =
-      LayerHandle<BackdropFilterLayer>();
+  final LayerHandle<GlassPassLayer> _filter = LayerHandle<GlassPassLayer>();
 
   void configure(ScrollEdgeEffect c, BuildContext context) {
     _config = c;
@@ -141,7 +140,7 @@ class _RenderScrollEdge extends RenderBox {
         ..setFloat(12, c.washColor.b)
         ..setFloat(13, 1);
     }
-    final BackdropFilterLayer filter = _filter.layer ??= BackdropFilterLayer();
+    final BackdropFilterLayer filter = _filter.layer ??= GlassPassLayer();
     // The edge line in capture pixels (the screen's), where it is as each
     // frame is composited (see ScreenAnchorLayer).
     final double edge = c.edge;
