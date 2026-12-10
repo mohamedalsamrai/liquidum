@@ -117,7 +117,8 @@
   now 14.9ms. The frost the backdrop draws for it is clipped by the list,
   as the glass is. And glass takes the backdrop it is drawn beside: a
   page's bar the page's, and cards in the page a `GlassBackdrop` around
-  the photo they are over.
+  the photo they are over. Glass in a backdrop takes that backdrop, or one
+  within it, never one outside it.
 
 ## 1.0.3
 

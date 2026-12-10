@@ -37,23 +37,42 @@ class GlassBackdrop extends StatefulWidget {
 /// The backdrop that lies under [rect], in global logical coordinates, of
 /// those drawn (one kept out of sight, as the page of a tab that is not
 /// shown, lies under no glass): the most recently mounted one that [glass]
-/// is drawn beside, if it is beside one, else the most recently mounted.
+/// is drawn beside, if it is beside one; else the innermost one holding
+/// it, if one does; else the most recently mounted.
 ///
 /// Beside a backdrop, glass is drawn over it: a page's bar over the page,
-/// not a photo in the page that the page's cards are beside.
+/// and the page's cards over a photo in the page beside them. But glass in
+/// a backdrop is drawn over that backdrop, after any outside it, mounted
+/// before it or after: beside it counts only within the innermost backdrop
+/// that holds it.
 GlassBackdropState? glassBackdropUnder(Rect rect, [RenderObject? glass]) {
+  GlassBackdropState? holder;
+  if (glass != null) {
+    for (final GlassBackdropState backdrop in GlassBackdrop._mounted) {
+      if (backdrop._holds(glass) &&
+          (holder == null || holder._holdsBackdrop(backdrop))) {
+        holder = backdrop;
+      }
+    }
+  }
   GlassBackdropState? found;
   GlassBackdropState? beside;
   for (final GlassBackdropState backdrop in GlassBackdrop._mounted) {
     final Rect? bounds = backdrop._bounds;
     if (bounds != null && bounds.overlaps(rect)) {
       found = backdrop;
-      if (glass != null && backdrop._besideOf(glass)) {
+      if (glass != null &&
+          (holder == null || holder._holdsBackdrop(backdrop)) &&
+          backdrop._besideOf(glass)) {
         beside = backdrop;
       }
     }
   }
-  return beside ?? found;
+  if (beside != null) {
+    return beside;
+  }
+  final Rect? held = holder?._bounds;
+  return held != null && held.overlaps(rect) ? holder : found;
 }
 
 // Whether [object] is drawn. In the tree, laid out and where it would be,
@@ -175,8 +194,21 @@ class GlassBackdropState extends State<GlassBackdrop> {
     return false;
   }
 
-  // Whether [object] is part of the backdrop.
+  // Whether [other] lies within the backdrop.
+  bool _holdsBackdrop(GlassBackdropState other) {
+    if (identical(other, this) || !other._active) {
+      return false;
+    }
+    final RenderObject? host = other._host.currentContext?.findRenderObject();
+    return host != null && _holds(host);
+  }
+
+  // Whether [object] is part of the backdrop. One leaving the tree holds
+  // nothing (and its render object mustn't be asked for, see [_active]).
   bool _holds(RenderObject object) {
+    if (!_active) {
+      return false;
+    }
     final RenderObject? boundary = _boundary.currentContext?.findRenderObject();
     for (RenderObject? o = object; o != null; o = o.parent) {
       if (identical(o, boundary)) {
