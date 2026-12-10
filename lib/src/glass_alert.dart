@@ -885,7 +885,7 @@ class _GlassAlertState extends State<_GlassAlert>
                   label: title ?? message,
                   child: GlassPresence(
                     amount: _presence,
-                    child: Glass(
+                    child: Glass._overlay(
                       radius: _AlertMetrics.radius,
                       interactive: true,
                       child: alert,

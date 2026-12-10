@@ -140,6 +140,27 @@ vec3 lightFrost(vec2 p, float sigma) {
   return sum / total;
 }
 
+// A gaussian blur of sigma pixels along axis (a unit vector), out to two
+// sigmas, sampled at most 1.5 pixels apart up to a sigma of 12 pixels (16
+// samples a side at most): for light blurs wider than lightFrost reaches,
+// in two passes, across then down.
+vec3 lightLine(vec2 p, vec2 axis, float sigma) {
+  float n = min(ceil(2.0 * sigma / 1.5), 16.0);
+  float step = 2.0 * sigma / n;
+  vec3 sum = vec3(0.0);
+  float total = 0.0;
+  for (int i = -16; i <= 16; i++) {
+    if (abs(float(i)) > n) {
+      continue;
+    }
+    float t = float(i) * step / sigma;
+    float w = exp(-0.5 * t * t);
+    sum += w * capture(p + axis * (float(i) * step));
+    total += w;
+  }
+  return sum / total;
+}
+
 // ---- Color.
 
 // A vibrant color matrix (chroma gain, luma weight, lift) applied to c.
