@@ -124,20 +124,24 @@ vec3 filtered(vec2 p) {
 // A small gaussian blur around p (sigma up to about 2 pixels): the pixels
 // within 2 of it, but the corners.
 vec3 lightFrost(vec2 p, float sigma) {
-  float e = -0.5 / (sigma * sigma);
-  vec3 sum = vec3(0.0);
-  float total = 0.0;
-  for (int y = -2; y <= 2; y++) {
-    for (int x = -2; x <= 2; x++) {
-      if (abs(float(x)) + abs(float(y)) > 3.0) {
-        continue;
-      }
-      float w = exp(float(x * x + y * y) * e);
-      sum += capture(p + vec2(float(x), float(y))) * w;
-      total += w;
-    }
-  }
-  return sum / total;
+  // The weights of the pixels 1, 2, 4 and 5 (squared) away: powers of one
+  // exponential.
+  float w1 = exp(-0.5 / (sigma * sigma));
+  float w2 = w1 * w1;
+  float w4 = w2 * w2;
+  float w5 = w4 * w1;
+  vec3 sum = capture(p) +
+             w1 * (capture(p + vec2(1.0, 0.0)) + capture(p - vec2(1.0, 0.0)) +
+                   capture(p + vec2(0.0, 1.0)) + capture(p - vec2(0.0, 1.0))) +
+             w2 * (capture(p + vec2(1.0, 1.0)) + capture(p - vec2(1.0, 1.0)) +
+                   capture(p + vec2(1.0, -1.0)) + capture(p - vec2(1.0, -1.0))) +
+             w4 * (capture(p + vec2(2.0, 0.0)) + capture(p - vec2(2.0, 0.0)) +
+                   capture(p + vec2(0.0, 2.0)) + capture(p - vec2(0.0, 2.0))) +
+             w5 * (capture(p + vec2(1.0, 2.0)) + capture(p - vec2(1.0, 2.0)) +
+                   capture(p + vec2(1.0, -2.0)) + capture(p - vec2(1.0, -2.0)) +
+                   capture(p + vec2(2.0, 1.0)) + capture(p - vec2(2.0, 1.0)) +
+                   capture(p + vec2(2.0, -1.0)) + capture(p - vec2(2.0, -1.0)));
+  return sum / (1.0 + 4.0 * (w1 + w2 + w4) + 8.0 * w5);
 }
 
 // A gaussian blur of sigma pixels along axis (a unit vector), out to two

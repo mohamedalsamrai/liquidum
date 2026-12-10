@@ -574,6 +574,11 @@ Offset? _asOffset(Matrix4 m) {
 /// [contentScene] leaves its filter out, and keeps what is drawn in it.
 class GlassPassLayer extends BackdropFilterLayer {}
 
+/// The pass that takes a glass's read of the screen before its shadow is
+/// painted, for its glass pass to read too: it draws one pixel, as it was,
+/// under the glass.
+class GlassReadLayer extends GlassPassLayer {}
+
 /// A scene of what [root] last composited within [rect] (in [root]'s
 /// coordinates), at [ratio] pixels per point, without the glass passes in it:
 /// the filters of its [GlassPassLayer]s, and the frosts of [ScreenSlotLayer]s.

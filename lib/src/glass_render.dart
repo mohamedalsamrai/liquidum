@@ -298,6 +298,8 @@ class _GlassPasses {
   _GlassUniforms? _glassPass;
   _GlassUniforms? _frostPass;
   _GlassUniforms? _acrossPass;
+  _GlassUniforms? _shadowPass;
+  _GlassUniforms? _capturePass;
 
   final LayerHandle<ScreenAnchorLayer> _anchor =
       LayerHandle<ScreenAnchorLayer>();
@@ -311,6 +313,29 @@ class _GlassPasses {
   final LayerHandle<GlassPassLayer> _frostHeavy = LayerHandle<GlassPassLayer>();
   final LayerHandle<GlassPassLayer> _frostLight = LayerHandle<GlassPassLayer>();
   final LayerHandle<ClipRectLayer> _glassClip = LayerHandle<ClipRectLayer>();
+  // The glass's shadow, painted under its pass: an image of it, made when
+  // its shapes change (what it was made for: _shadowKey), drawn where the
+  // glass is (_shadowAt, in the painter's coordinates).
+  final LayerHandle<PictureLayer> _shadowPicture = LayerHandle<PictureLayer>();
+  ui.Image? _shadowImage;
+  List<Object?> _shadowKey = const <Object?>[];
+  Rect? _shadowAt;
+  // How dark the shadow is: the image is made at full strength, and drawn
+  // at this much (glass's appearance changes it as what is behind it
+  // changes, as it scrolls).
+  double _shadowStrength = 0;
+  final Paint _shadowPaint = Paint();
+  // The image has fewer pixels than the screen: drawn smoothed.
+  final Paint _shadowDraw = Paint()..filterQuality = FilterQuality.low;
+  // Its shadow's pixels per point: smooth (its sigma is 16pt), it needs few.
+  static const double _shadowRatio = 0.5;
+  // The read of what is behind the glass, taken before its shadow is
+  // painted, for the glass pass: a pass that reads it and draws one pixel
+  // as it was, under the glass. With no read to share, its own.
+  final BackdropKey _glassCapture = BackdropKey();
+  final LayerHandle<ClipRectLayer> _captureClip = LayerHandle<ClipRectLayer>();
+  final LayerHandle<GlassReadLayer> _captureLayer =
+      LayerHandle<GlassReadLayer>();
   final LayerHandle<GlassPassLayer> _glassLayer = LayerHandle<GlassPassLayer>();
   final LayerHandle<ClipRectLayer> _ownFrost = LayerHandle<ClipRectLayer>();
   final BackdropKey _frostCapture = BackdropKey();
@@ -429,21 +454,29 @@ class _GlassPasses {
     final GlassPassLayer light = _frostLight.layer!
       ..remove()
       ..backdropKey = _frostCapture;
-    _glassLayer.layer?.backdropKey = null;
+    _glassLayer.layer?.backdropKey = _glassCapture;
+    _captureLayer.layer?.backdropKey = _glassCapture;
     final ClipRectLayer frost =
         (_ownFrost.layer ??= ClipRectLayer(clipBehavior: Clip.hardEdge))
           ..clipRect = _frostBounds
           ..removeAllChildren()
           ..append(heavy)
           ..append(light);
-    // Before its own pass.
+    // Before its read, its shadow and its pass.
     final ClipRectLayer? glass = _glassClip.layer;
+    final ClipRectLayer? capture = _captureClip.layer;
+    final PictureLayer? shadow = _shadowPicture.layer;
+    final List<Layer> after = <Layer>[
+      if (capture != null && identical(capture.parent, anchor)) capture,
+      if (shadow != null && identical(shadow.parent, anchor)) shadow,
+      ?glass,
+    ];
     frost.remove();
-    glass?.remove();
-    anchor.append(frost);
-    if (glass != null) {
-      anchor.append(glass);
+    for (final Layer l in after) {
+      l.remove();
     }
+    anchor.append(frost);
+    after.forEach(anchor.append);
     _repaintNextFrame(owner);
   }
 
@@ -538,11 +571,103 @@ class _GlassPasses {
     _frostLight.layer = null;
     _glassClip.layer = null;
     _glassLayer.layer = null;
+    _clearShadow();
   }
+
+  void _clearShadow() {
+    _shadowPicture.layer = null;
+    _captureClip.layer = null;
+    _captureLayer.layer = null;
+    _shadowImage?.dispose();
+    _shadowImage = null;
+    _shadowKey = const <Object?>[];
+    _shadowAt = null;
+  }
+
+  // Paints the shadow of the glass over [reach] (its shapes' bounds and the
+  // shadow's reach around them, in the owner's coordinates; the owner
+  // painting at [offset]), at [strength]: an image of it at full strength,
+  // [ratio] pixels per point, made with [pass] set by [setFor] (given the
+  // way from the owner's coordinates to the image's pixels) when what it
+  // is made from ([key]) has changed since it was last made. Glass moving
+  // on screen, or growing lighter or darker as it does, keeps it: its
+  // shadow's shape is the same, and computing it again for each frame cost
+  // more than the rest of the glass (iOS, #28).
+  void _placeShadow(
+    _GlassUniforms pass,
+    Rect reach,
+    Offset offset,
+    double ratio,
+    double strength,
+    List<Object?> key,
+    void Function(Matrix4 toImage) setFor,
+  ) {
+    final int width = (reach.width * ratio).ceil();
+    final int height = (reach.height * ratio).ceil();
+    if (width <= 0 || height <= 0) {
+      _clearShadow();
+      return;
+    }
+    ui.Image? image = _shadowImage;
+    if (image == null || !listEquals(key, _shadowKey)) {
+      setFor(
+        Matrix4.diagonal3Values(ratio, ratio, 1)
+          ..translateByDouble(-reach.left, -reach.top, 0, 1),
+      );
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder).drawRect(
+        Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+        _shadowPaint..shader = pass.shader,
+      );
+      final ui.Picture picture = recorder.endRecording();
+      image = picture.toImageSync(width, height);
+      picture.dispose();
+      debugShadowImagesMade++;
+      _shadowImage?.dispose();
+      _shadowImage = image;
+      _shadowKey = key;
+      _shadowAt = null;
+    }
+    final Rect at = Rect.fromLTWH(
+      reach.left + offset.dx,
+      reach.top + offset.dy,
+      width / ratio,
+      height / ratio,
+    );
+    if (at == _shadowAt &&
+        strength == _shadowStrength &&
+        _shadowPicture.layer != null) {
+      return;
+    }
+    _shadowAt = at;
+    _shadowStrength = strength;
+    _shadowDraw.color = Color.fromRGBO(0, 0, 0, strength.clamp(0.0, 1.0));
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawImageRect(
+      image,
+      Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+      at,
+      _shadowDraw,
+    );
+    (_shadowPicture.layer ??= PictureLayer(at)).picture = recorder
+        .endRecording();
+  }
+
+  // A pixel, for the samplers of a pass that reads none.
+  static final ui.Image _blankImage = () {
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawPaint(Paint());
+    final ui.Picture picture = recorder.endRecording();
+    final ui.Image image = picture.toImageSync(1, 1);
+    picture.dispose();
+    return image;
+  }();
 
   void dispose() {
     clear();
     _glassPass?.shader.dispose();
+    _shadowPass?.shader.dispose();
+    _capturePass?.shader.dispose();
     _frostPass?.shader.dispose();
     _acrossPass?.shader.dispose();
     _atlas?.dispose();
@@ -654,6 +779,17 @@ class _GlassPasses {
     final _GlassUniforms acrossPass = _acrossPass ??= _GlassUniforms(
       program.fragmentShader(),
     );
+    // Painted, not a filter: its samplers are set to an image it never
+    // reads.
+    final _GlassUniforms shadowPass = _shadowPass ??=
+        _GlassUniforms(program.fragmentShader())
+          ..shader.setImageSampler(0, _blankImage)
+          ..shader.setImageSampler(1, _blankImage);
+    // A frost pass with no glass: it draws what it reads as it was.
+    final _GlassUniforms capturePass = _capturePass ??=
+        _GlassUniforms(program.fragmentShader())
+          ..pass.set(1, 1, 0, 0)
+          ..shader.setImageSampler(1, _blankImage);
 
     double small = double.infinity;
     double large = 0;
@@ -669,6 +805,9 @@ class _GlassPasses {
         ? _GlassOptics.clearFace
         : appearance.face;
     final (double, double, double) rim = appearance.platterRim;
+    // (A popover's glass casts none: UIKit masks it to its outline; its
+    // own shadow view lies under it.)
+    final double shadow = isClear || arrow != null ? 0 : appearance.shadow;
 
     // The press: of the shape pressed most (one at a time, as fingers on
     // UIKit's glass), its wash, and its glow (a gaussian of the blurred
@@ -714,14 +853,9 @@ class _GlassPasses {
         )
         ..frost.set(optics.frostDepth, optics.lightSigma, optics.frostRamp, 0)
         ..face.set(face.$1, face.$2, face.$3, face.$4)
-        // (A popover's glass casts none: UIKit masks it to its outline;
-        // its own shadow view lies under it.)
-        ..rim.set(
-          rim.$1,
-          rim.$2,
-          rim.$3,
-          isClear || arrow != null ? 0 : appearance.shadow,
-        )
+        // The shadow, in its own pass, at full strength (it is drawn at
+        // its own).
+        ..rim.set(rim.$1, rim.$2, rim.$3, pass < 0 ? 1 : 0)
         ..shadow.set(
           _GlassOptics.shadowOffset,
           _GlassOptics.shadowSigma,
@@ -848,7 +982,7 @@ class _GlassPasses {
     final GlassPassLayer light = (_frostLight.layer ??= GlassPassLayer())
       ..backdropKey = frostKey;
     final GlassPassLayer glass = (_glassLayer.layer ??= GlassPassLayer())
-      ..backdropKey = share?.glassKey;
+      ..backdropKey = share?.glassKey ?? _glassCapture;
 
     // Where the glass is, for the passes: in the capture's pixels, the
     // physical pixels of the pass the backdrop is captured from. Placed as
@@ -893,6 +1027,33 @@ class _GlassPasses {
         set(acrossPass, 2, toScreen, k, glow);
       }
       set(glassPass, 0, toScreen, k, glow);
+      if (shadow > 0) {
+        _placeShadow(
+          shadowPass,
+          boundsOf(
+            placedShapes,
+          ).shift(-offset).inflate(_GlassOptics.shadowReach + 2),
+          offset,
+          _shadowRatio,
+          shadow,
+          <Object?>[
+            spacing,
+            large,
+            isClear,
+            for (final _GlassShape s in placedShapes) ...<Object?>[
+              s.rect,
+              s.radius,
+              s.bottomRadius,
+              s.amount,
+              s.joins,
+              s.tint == null,
+            ],
+          ],
+          (Matrix4 toImage) => set(shadowPass, -1, toImage, _shadowRatio, glow),
+        );
+      } else {
+        _clearShadow();
+      }
       for (var i = 0; i < placedLabels.length; i++) {
         final (Matrix4 toOwner, Rect glyphs) = placedLabels[i];
         final Rect box = MatrixUtils.transformRect(
@@ -932,9 +1093,17 @@ class _GlassPasses {
       );
     }
 
-    // The glass's own clip, its shadow's reach around its shapes.
-    Rect glassClip(Rect bounds) =>
-        bounds.inflate(isClear ? 2 : _GlassOptics.shadowReach + 2);
+    // The glass's own clip, around its shapes (its shadow is painted
+    // under it, out to its reach).
+    Rect glassClip(Rect bounds) => bounds.inflate(2);
+
+    // The pixel its read is taken at: within its first shape, which the
+    // glass pass covers in full.
+    Rect captureAt(List<_GlassShape> shapes) => Rect.fromCenter(
+      center: shapes.first.rect.center + offset,
+      width: 1 / devicePixelRatio,
+      height: 1 / devicePixelRatio,
+    );
 
     // Moves the shapes and labels that moved within the owner without it
     // painting (a group's glass, as a list inside the group scrolls) to
@@ -956,6 +1125,7 @@ class _GlassPasses {
       _glassClip.layer?.clipRect = glassClip(moved);
       _slotClip.layer?.clipRect = moved.shift(-offset);
       _frostSlot.layer?.region = moved.shift(-offset);
+      _captureClip.layer?.clipRect = captureAt(placedShapes);
     }
 
     final Matrix4 toScreen = Matrix4.diagonal3Values(
@@ -1040,6 +1210,27 @@ class _GlassPasses {
       } else {
         _frostClip.layer = null;
       }
+      // Its read, then its shadow over what it read.
+      final PictureLayer? shadowPicture = _shadowPicture.layer;
+      if (shadowPicture != null) {
+        final GlassReadLayer capture =
+            (_captureLayer.layer ??= GlassReadLayer())
+              ..backdropKey = glass.backdropKey
+              ..filter = ShaderProgram.filter(capturePass.shader);
+        _captureClip.layer = context.pushClipRect(
+          true,
+          Offset.zero,
+          captureAt(placedShapes),
+          (PaintingContext context, Offset _) {
+            context.pushLayer(capture, _paintNothing, Offset.zero);
+          },
+          oldLayer: _captureClip.layer,
+        );
+        context.addLayer(shadowPicture);
+      } else {
+        _captureClip.layer = null;
+        _captureLayer.layer = null;
+      }
       _glassClip.layer = context.pushClipRect(
         true,
         Offset.zero,
@@ -1099,6 +1290,7 @@ class _GlassPasses {
     _frostLight.layer = null;
     _glassClip.layer = null;
     _glassLayer.layer = null;
+    _clearShadow();
     final Path path = Path();
     for (final _GlassShape shape in shapes) {
       final Radius top = Radius.circular(shape.radius);
@@ -2126,3 +2318,7 @@ class _GlassUniforms {
     tints[2 * i + 1].set(t.dark[0], t.dark[1], t.dark[2], 0);
   }
 }
+
+/// How many images of glass's shadow have been made (for tests).
+@visibleForTesting
+int debugShadowImagesMade = 0;

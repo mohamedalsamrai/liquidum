@@ -124,7 +124,7 @@ void main() {
     }
     // Under a decoration of its own, it reads for itself.
     expect(_filters(anchors[3]), hasLength(3));
-    expect(read(anchors[3]), isNull);
+    expect(_readsAlone(anchors, anchors[3]), isTrue);
   });
 
   testWidgets('glass in different items of a list shares its reads', (
@@ -223,9 +223,8 @@ void main() {
     expect(read(anchors[1]), isNot(read(anchors[0])));
     // Its own reads.
     for (final ScreenAnchorLayer a in anchors.skip(2)) {
-      final List<BackdropFilterLayer> passes = _filters(a);
-      expect(passes, hasLength(3));
-      expect(passes.last.backdropKey, isNull);
+      expect(_filters(a), hasLength(3));
+      expect(_readsAlone(anchors, a), isTrue);
     }
   });
 
@@ -648,7 +647,7 @@ List<BackdropFilterLayer> _filters(ContainerLayer layer) {
     child != null;
     child = child.nextSibling
   ) {
-    if (child is BackdropFilterLayer) {
+    if (child is BackdropFilterLayer && child is! GlassReadLayer) {
       found.add(child);
     }
     if (child is ContainerLayer) {
@@ -662,6 +661,14 @@ List<BackdropFilterLayer> _filters(ContainerLayer layer) {
 // for itself.
 BackdropKey? _readOf(ScreenAnchorLayer anchor) =>
     _filters(anchor).last.backdropKey;
+
+// Whether [a]'s glass reads the screen for itself: none of [anchors]'
+// other glass passes reads what it does.
+bool _readsAlone(List<ScreenAnchorLayer> anchors, ScreenAnchorLayer a) =>
+    _readOf(a) == null ||
+    anchors.every(
+      (ScreenAnchorLayer b) => identical(a, b) || _readOf(b) != _readOf(a),
+    );
 
 // Whether [a]'s glass shares the read of [b]'s.
 bool _shares(ScreenAnchorLayer a, ScreenAnchorLayer b) =>
