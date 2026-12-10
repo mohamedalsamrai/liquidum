@@ -174,6 +174,17 @@
   costs most, it changes little (Home went from 36 to 38 frames a second).
   What the glass looks like is unchanged. Its light frost also takes one
   exponential for each pixel, instead of 21.
+* Fix: the first time a screen with a lot of glass shows, it no longer
+  stalls ([#29](https://github.com/mohamedalsamrai/liquidum/issues/29)).
+  Glass set its shaders' uniforms through `FragmentShader` slots: an
+  object, with a weak reference, for every float, and each new one went
+  through all those made before it. Hundreds for each shader, five
+  shaders for each glass: painted for the first time, glass took about 4
+  ms each. It now learns where each uniform starts once, and sets it
+  there. In a profile build on an iPhone, the first frame of the
+  showcase's Home tab went from about 100 to 50 ms (its paint from 74 to
+  6), the Glass tab's from 100 to 42, Plan's from 50 to 33, and opening a
+  place took half as long to build. Later visits were already smooth.
 
 ## 1.0.3
 

@@ -21,6 +21,7 @@ import 'package:flutter/widgets.dart';
 import 'frame_sampler.dart';
 import 'glass_backdrop.dart';
 import 'screen_anchor.dart';
+import 'uniforms.dart';
 import 'shader_program.dart';
 import 'tab_bar/appearance.dart';
 import 'tab_bar/spring.dart';

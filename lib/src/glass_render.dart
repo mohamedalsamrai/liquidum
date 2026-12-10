@@ -770,24 +770,19 @@ class _GlassPasses {
     }
     _plainClip.layer = null;
     _plainFilter.layer = null;
-    final _GlassUniforms glassPass = _glassPass ??= _GlassUniforms(
-      program.fragmentShader(),
-    );
-    final _GlassUniforms frostPass = _frostPass ??= _GlassUniforms(
-      program.fragmentShader(),
-    );
-    final _GlassUniforms acrossPass = _acrossPass ??= _GlassUniforms(
-      program.fragmentShader(),
+    final _GlassUniforms glassPass = _glassPass ??= _GlassUniforms.of(program);
+    final _GlassUniforms frostPass = _frostPass ??= _GlassUniforms.of(program);
+    final _GlassUniforms acrossPass = _acrossPass ??= _GlassUniforms.of(
+      program,
     );
     // Painted, not a filter: its samplers are set to an image it never
     // reads.
-    final _GlassUniforms shadowPass = _shadowPass ??=
-        _GlassUniforms(program.fragmentShader())
-          ..shader.setImageSampler(0, _blankImage)
-          ..shader.setImageSampler(1, _blankImage);
+    final _GlassUniforms shadowPass = _shadowPass ??= _GlassUniforms.of(program)
+      ..shader.setImageSampler(0, _blankImage)
+      ..shader.setImageSampler(1, _blankImage);
     // A frost pass with no glass: it draws what it reads as it was.
     final _GlassUniforms capturePass = _capturePass ??=
-        _GlassUniforms(program.fragmentShader())
+        _GlassUniforms.of(program)
           ..pass.set(1, 1, 0, 0)
           ..shader.setImageSampler(1, _blankImage);
 
@@ -2277,43 +2272,49 @@ class _RenderGlassGroup extends RenderProxyBox {
 
 /// Named bindings into the glass shader.
 class _GlassUniforms {
-  _GlassUniforms(this.shader)
-    : pass = shader.getUniformVec4('uPass'),
-      optics = shader.getUniformVec4('uOptics'),
-      face = shader.getUniformVec4('uFace'),
-      rim = shader.getUniformVec4('uRim'),
-      shadow = shader.getUniformVec4('uShadow'),
-      more = shader.getUniformVec4('uMore'),
-      frost = shader.getUniformVec4('uFrost'),
-      glow = shader.getUniformVec4('uGlow'),
-      arrow = shader.getUniformVec4('uArrow'),
-      shapes = shader.getUniformVec4Array('uShapes'),
-      info = shader.getUniformVec4Array('uShapeInfo'),
-      tints = shader.getUniformVec4Array('uShapeTints'),
-      bleed = shader.getUniformVec4Array('uBleed'),
-      materials = shader.getUniformVec4Array('uShapeMaterials'),
-      labelBoxes = shader.getUniformVec4Array('uLabelBoxes'),
-      labelMasks = shader.getUniformVec4Array('uLabelMasks'),
-      labelColors = shader.getUniformVec4Array('uLabelColors');
+  _GlassUniforms._(this.shader, UniformLayout l)
+    : pass = l.vec4(shader, 'uPass'),
+      optics = l.vec4(shader, 'uOptics'),
+      face = l.vec4(shader, 'uFace'),
+      rim = l.vec4(shader, 'uRim'),
+      shadow = l.vec4(shader, 'uShadow'),
+      more = l.vec4(shader, 'uMore'),
+      frost = l.vec4(shader, 'uFrost'),
+      glow = l.vec4(shader, 'uGlow'),
+      arrow = l.vec4(shader, 'uArrow'),
+      shapes = l.vec4s(shader, 'uShapes'),
+      info = l.vec4s(shader, 'uShapeInfo'),
+      tints = l.vec4s(shader, 'uShapeTints'),
+      bleed = l.vec4s(shader, 'uBleed'),
+      materials = l.vec4s(shader, 'uShapeMaterials'),
+      labelBoxes = l.vec4s(shader, 'uLabelBoxes'),
+      labelMasks = l.vec4s(shader, 'uLabelMasks'),
+      labelColors = l.vec4s(shader, 'uLabelColors');
+
+  /// A new shader of [program] (the glass shader) and its uniforms.
+  factory _GlassUniforms.of(ui.FragmentProgram program) {
+    final ui.FragmentShader shader = program.fragmentShader();
+    return _GlassUniforms._(shader, UniformLayout.of(program));
+  }
 
   final ui.FragmentShader shader;
-  final ui.UniformVec4Slot pass;
-  final ui.UniformVec4Slot optics;
-  final ui.UniformVec4Slot face;
-  final ui.UniformVec4Slot rim;
-  final ui.UniformVec4Slot shadow;
-  final ui.UniformVec4Slot more;
-  final ui.UniformVec4Slot frost;
-  final ui.UniformVec4Slot glow;
-  final ui.UniformVec4Slot arrow;
-  final ui.UniformArray<ui.UniformVec4Slot> shapes;
-  final ui.UniformArray<ui.UniformVec4Slot> info;
-  final ui.UniformArray<ui.UniformVec4Slot> tints;
-  final ui.UniformArray<ui.UniformVec4Slot> materials;
-  final ui.UniformArray<ui.UniformVec4Slot> bleed;
-  final ui.UniformArray<ui.UniformVec4Slot> labelBoxes;
-  final ui.UniformArray<ui.UniformVec4Slot> labelMasks;
-  final ui.UniformArray<ui.UniformVec4Slot> labelColors;
+  final Vec4Uniform pass;
+  final Vec4Uniform optics;
+  final Vec4Uniform face;
+  final Vec4Uniform rim;
+  final Vec4Uniform shadow;
+  final Vec4Uniform more;
+  final Vec4Uniform frost;
+  final Vec4Uniform glow;
+  final Vec4Uniform arrow;
+  final Vec4Uniforms shapes;
+  final Vec4Uniforms info;
+  final Vec4Uniforms tints;
+  final Vec4Uniforms materials;
+  final Vec4Uniforms bleed;
+  final Vec4Uniforms labelBoxes;
+  final Vec4Uniforms labelMasks;
+  final Vec4Uniforms labelColors;
 
   void setBleed(
     List<List<double>> matrix,
