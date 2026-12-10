@@ -138,11 +138,13 @@
   costs less.
 * Fix: glass draws much faster where the GPU is slow to read the screen,
   as on Android. In a debug build on the Android emulator (OpenGL ES), the
-  showcase drew 1.86 times as many frames as its tabs scrolled, on a
-  busy machine: Home and the Glass tab 1.9 times, Explore 2.1, Plan 1.5.
-  With the machine idle, Home went from 19 to 35 frames a second, and the
-  Glass tab from 28 to 39 (the lighter tabs were near 60 already). What
-  the glass looks like is unchanged:
+  showcase drew 1.6 to 1.9 times as many frames as its tabs scrolled, on a
+  busy machine: Home 2.0 times, the Glass tab 1.9 to 2.4, Explore 1.3 to
+  2.1, Plan 1.4 to 1.5. With the machine idle, Home went from 19 to 35
+  frames a second, and the Glass tab from 28 to 39 (the lighter tabs were
+  near 60 already). Home and Plan read the screen half as often in each
+  frame (20 times to 10, and 12 to 6), Explore 11 times to 8. What the
+  glass looks like is unchanged:
   * Glass reading how bright a `GlassBackdrop` is no longer draws all the
     glass in it again for that, which cost as much as drawing a frame,
     many times a second as a page scrolled: the snapshot of the backdrop
