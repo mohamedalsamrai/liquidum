@@ -1177,7 +1177,7 @@ class _GlassMenuOverlayState extends State<_GlassMenuOverlay>
         : const Color(0x14000000);
     return Positioned.fromRect(
       rect: rect,
-      child: Glass(
+      child: Glass._overlay(
         radius: radius,
         brightness: media.platformBrightness,
         child: ClipRRect(

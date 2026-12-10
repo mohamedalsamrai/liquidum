@@ -81,7 +81,8 @@ class Glass extends StatefulWidget {
        _fixedFace = false,
        _bottomRadius = null,
        _arrow = null,
-       _bleeds = true;
+       _bleeds = true,
+       _overlay = false;
 
   // An edit menu's glass: small, yet with the system's appearance and large
   // glass's fixed face, as UIKit's.
@@ -98,7 +99,8 @@ class Glass extends StatefulWidget {
        _fixedFace = true,
        _bottomRadius = null,
        _arrow = null,
-       _bleeds = true;
+       _bleeds = true,
+       _overlay = true;
 
   // A sheet's glass: large glass without its bleed, its bottom corners
   // rounder than its top ones, as UIKit's.
@@ -115,7 +117,8 @@ class Glass extends StatefulWidget {
        _feed = null,
        _fixedFace = false,
        _arrow = null,
-       _bleeds = false;
+       _bleeds = false,
+       _overlay = true;
 
   // A glass button's glass, with UIKit's gray material over it.
   const Glass._button(
@@ -131,7 +134,8 @@ class Glass extends StatefulWidget {
        _fixedFace = false,
        _bottomRadius = null,
        _arrow = null,
-       _bleeds = true;
+       _bleeds = true,
+       _overlay = false;
 
   // A menu's glass: interactive, also pressed by a finger that went down
   // elsewhere (on the button that opened it) and slid onto it.
@@ -148,7 +152,26 @@ class Glass extends StatefulWidget {
        _fixedFace = false,
        _bottomRadius = null,
        _arrow = null,
-       _bleeds = true;
+       _bleeds = true,
+       _overlay = true;
+
+  // Glass that floats over content (an alert's, a submenu's), as the public
+  // constructor's.
+  const Glass._overlay({
+    required this.radius,
+    this.brightness,
+    this.interactive = false,
+    required this.child,
+  }) : style = GlassStyle.regular,
+       tint = null,
+       visible = true,
+       _material = null,
+       _feed = null,
+       _fixedFace = false,
+       _bottomRadius = null,
+       _arrow = null,
+       _bleeds = true,
+       _overlay = true;
 
   // A popover's glass: large glass with UIKit's arrow, placed by its
   // popover as it lays out. UIKit's does not swell under a finger.
@@ -162,7 +185,8 @@ class Glass extends StatefulWidget {
       _feed = null,
       _fixedFace = false,
       _bottomRadius = null,
-      _bleeds = true;
+      _bleeds = true,
+      _overlay = true;
 
   /// Regular glass (the default), or clear glass for rich content.
   final GlassStyle style;
@@ -205,6 +229,11 @@ class Glass extends StatefulWidget {
   final bool _fixedFace;
   final double? _bottomRadius;
   final bool _bleeds;
+  // Whether it floats over content: a sheet's, a popover's, an alert's, a
+  // menu's or a picker's. Its light blur is blurred in full, as UIKit's, so
+  // that the text under it cannot be read (in other glass it is cut short,
+  // which costs less: see _GlassOptics.shaderLightLimit).
+  final bool _overlay;
   final ValueListenable<_GlassArrow?>? _arrow;
 
   /// The content on the glass; the glass takes its size.
@@ -438,6 +467,7 @@ class _GlassState extends State<Glass> with TickerProviderStateMixin {
       radius: widget.radius,
       bottomRadius: widget._bottomRadius,
       bleeds: widget._bleeds,
+      overlay: widget._overlay,
       arrow: widget._arrow,
       tint: widget.tint,
       visible: widget.visible,
@@ -719,6 +749,7 @@ class _GlassSurface extends SingleChildRenderObjectWidget {
     required this.radius,
     this.bottomRadius,
     this.bleeds = true,
+    this.overlay = false,
     this.arrow,
     required this.tint,
     required this.visible,
@@ -742,6 +773,7 @@ class _GlassSurface extends SingleChildRenderObjectWidget {
   final double? radius;
   final double? bottomRadius;
   final bool bleeds;
+  final bool overlay;
   final ValueListenable<_GlassArrow?>? arrow;
   final Color? tint;
   final bool visible;
@@ -763,6 +795,7 @@ class _GlassSurface extends SingleChildRenderObjectWidget {
     radius: radius,
     bottomRadius: bottomRadius,
     bleeds: bleeds,
+    overlay: overlay,
     arrow: arrow,
     tint: tint,
     visible: visible,
@@ -785,6 +818,7 @@ class _GlassSurface extends SingleChildRenderObjectWidget {
       ..radius = radius
       ..bottomRadius = bottomRadius
       ..bleeds = bleeds
+      ..overlay = overlay
       ..arrow = arrow
       ..tint = tint
       ..visible = visible

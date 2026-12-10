@@ -137,6 +137,12 @@ class _GlassOptics {
   // The rim's curvature, as the bar's platter's.
   static const double rimCurvature = 0.7;
 
+  // The widest light blur the frost pass draws in one pass (pixels of
+  // sigma): its kernel reaches 2 pixels (glass_material.glsl's lightFrost).
+  // Wider, as large glass's, it is blurred across in a pass before it, and
+  // down in it.
+  static const double shaderLightLimit = 2;
+
   // Clear glass's face: fixed, whatever is behind it.
   static const (double, double, double, double) clearFace = (0.075, 1.15, 0, 1);
   static const double clearChroma = 1.06;
@@ -291,6 +297,7 @@ class _GlassPasses {
   // it is composited.
   _GlassUniforms? _glassPass;
   _GlassUniforms? _frostPass;
+  _GlassUniforms? _acrossPass;
 
   final LayerHandle<ScreenAnchorLayer> _anchor =
       LayerHandle<ScreenAnchorLayer>();
@@ -400,6 +407,7 @@ class _GlassPasses {
     clear();
     _glassPass?.shader.dispose();
     _frostPass?.shader.dispose();
+    _acrossPass?.shader.dispose();
     _atlas?.dispose();
   }
 
@@ -470,6 +478,7 @@ class _GlassPasses {
     required double spacing,
     required double devicePixelRatio,
     bool bleed = true,
+    bool overlay = false,
   }) {
     final ui.FragmentProgram? program = Glass._program.program;
     if (shapes.isEmpty || program == null) {
@@ -501,6 +510,9 @@ class _GlassPasses {
       program.fragmentShader(),
     );
     final _GlassUniforms frostPass = _frostPass ??= _GlassUniforms(
+      program.fragmentShader(),
+    );
+    final _GlassUniforms acrossPass = _acrossPass ??= _GlassUniforms(
       program.fragmentShader(),
     );
 
@@ -654,6 +666,7 @@ class _GlassPasses {
     final ui.Image atlas = _labelAtlas(masks);
     glassPass.shader.setImageSampler(1, atlas);
     frostPass.shader.setImageSampler(1, atlas);
+    acrossPass.shader.setImageSampler(1, atlas);
     // Each label's glyph box, and the way from its coordinates to the
     // owner's: put together with the owner's to the screen before the box
     // is taken, so that turns that cancel out leave it as it was.
@@ -693,6 +706,18 @@ class _GlassPasses {
         (_frostHeavy.layer ??= BackdropFilterLayer())..backdropKey = frostKey;
     final BackdropFilterLayer light =
         (_frostLight.layer ??= BackdropFilterLayer())..backdropKey = frostKey;
+    // Glass floating over content blurs a light blur wider than the frost
+    // pass's own kernel reaches across, in a pass before it, and down in
+    // it: cut to that kernel, it let the text under a popover, a sheet or
+    // an alert be read. Other glass keeps the one pass, which costs less.
+    final double kNow =
+        devicePixelRatio *
+        (MatrixUtils.transformPoint(toRoot, const Offset(1, 0)) -
+                MatrixUtils.transformPoint(toRoot, Offset.zero))
+            .distance;
+    final bool wide =
+        overlay &&
+        optics.lightSigma * amount * kNow > _GlassOptics.shaderLightLimit;
     final BackdropFilterLayer glass =
         (_glassLayer.layer ??= BackdropFilterLayer())
           ..backdropKey = share?.glassKey;
@@ -726,7 +751,10 @@ class _GlassPasses {
           glow = (c.dx, c.dy, 1 / (2 * variance), press.glowAlpha * peak);
         }
       }
-      set(frostPass, 1, toScreen, k, glow);
+      set(frostPass, wide ? 3 : 1, toScreen, k, glow);
+      if (wide) {
+        set(acrossPass, 2, toScreen, k, glow);
+      }
       set(glassPass, 0, toScreen, k, glow);
       for (var i = 0; i < placedLabels.length; i++) {
         final (Matrix4 toOwner, Rect glyphs) = placedLabels[i];
@@ -744,7 +772,12 @@ class _GlassPasses {
       );
       final double sigma = optics.heavySigma * amount * k / devicePixelRatio;
       heavy.filter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma);
-      light.filter = ShaderProgram.filter(frostPass.shader);
+      light.filter = wide
+          ? ui.ImageFilter.compose(
+              outer: ShaderProgram.filter(frostPass.shader),
+              inner: ShaderProgram.filter(acrossPass.shader),
+            )
+          : ShaderProgram.filter(frostPass.shader);
       glass.filter = ShaderProgram.filter(glassPass.shader);
       debugOnGlassPlaced?.call(
         owner,
@@ -956,6 +989,7 @@ class _RenderGlass extends RenderProxyBox {
     required this._radius,
     this._bottomRadius,
     this._bleeds = true,
+    this._overlay = false,
     required this._tint,
     required this._visible,
     required this._presence,
@@ -1039,6 +1073,16 @@ class _RenderGlass extends RenderProxyBox {
   set bleeds(bool value) {
     if (value != _bleeds) {
       _bleeds = value;
+      _changed();
+    }
+  }
+
+  /// Whether it floats over content: its light blur is blurred in full.
+  bool get overlay => _overlay;
+  bool _overlay;
+  set overlay(bool value) {
+    if (value != _overlay) {
+      _overlay = value;
       _changed();
     }
   }
@@ -1253,6 +1297,7 @@ class _RenderGlass extends RenderProxyBox {
         spacing: 0,
         devicePixelRatio: _devicePixelRatio,
         bleed: _bleeds,
+        overlay: _overlay,
       );
       for (final _RenderGlassLabel label in _labels) {
         label._setHosted(hosted.contains(label));

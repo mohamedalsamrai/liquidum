@@ -125,6 +125,17 @@
   bar, as text, showed again and again on that grid, like a screen door.
   It now blurs in two passes, across and then down, each taking a sample
   every quarter sigma: the same blur, without the grid.
+* Fix: text under a sheet, a popover, an alert, a menu or a date picker's
+  calendar no longer reads through its glass
+  ([#25](https://github.com/mohamedalsamrai/liquidum/issues/25)). Glass's
+  light blur, the lighter part of its frost, took only the pixels within 2
+  of each one, though in large glass its sigma is up to 2.5 points (7.5
+  pixels at 3x). So what lay under the glass showed through, most near its
+  edges. Glass that floats over content now blurs it in full, across and
+  then down: over stripes 4 points apart on the iOS 26.5 simulator, what
+  shows through went from 0.9 to 2.9% of their contrast to 0.1 to 0.3%,
+  where UIKit's is 0 to 0.1%. Glass in a page keeps its one pass, which
+  costs less.
 
 ## 1.0.3
 

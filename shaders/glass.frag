@@ -15,7 +15,7 @@
 #include <flutter/runtime_effect.glsl>
 
 uniform vec2 uSize;      // capture size in pixels (set by the engine)
-uniform vec4 uPass;      // pass (0 glass, 1 frost), pixels per point, shape count, ovalization
+uniform vec4 uPass;      // pass (0 glass; 1 frost; 2 the light blur across, then 3 the frost, its light blur down), pixels per point, shape count, ovalization
 uniform vec4 uOptics;    // inner refraction and its height (points), spacing (pixels), refraction (0 to 1)
 uniform vec4 uFace;      // face: luma black and white points, fill alpha, fill gray
 uniform vec4 uRim;       // rim matrix: chroma gain, luma weight, lift; shadow strength
@@ -326,9 +326,7 @@ void main() {
     // UIKit's (its frost's opacities follow the amount, and its blur
     // radius: here the heavy blur's sigma follows the group's amount).
     float frost = clamp(-(dist + kFrostInset) + 0.5, 0.0, 1.0) * amount;
-    vec3 sharp = capture(p);
     float alpha = 0.0;
-    vec3 light = vec3(0.0);
     if (frost > 0.0) {
       float depth = max(-dist, 0.0) / k;
       float full = max(uFrost.x * amount, 1.5);
@@ -336,9 +334,25 @@ void main() {
       // full depth, along a power of the depth.
       float l = 0.5 - 0.5 * pow(clamp((depth - 1.0) / (full - 1.0), 0.0, 1.0), uFrost.z);
       alpha = l * frost;
-      if (alpha > 0.0) {
-        light = lightFrost(p, max(uFrost.y * amount, 0.05) * k);
-      }
+    }
+    float sigma = max(uFrost.y * amount, 0.05) * k;
+    if (uPass.x > 1.5 && uPass.x < 2.5) {
+      // ---- The light blur across, for glass whose light blur is wider
+      // than lightFrost reaches (2 pixels): where it shows, the backdrop
+      // blurred along x; elsewhere as it is. The frost pass (3) blurs it
+      // down.
+      fragColor = vec4(alpha > 0.0 ? lightLine(p, vec2(1.0, 0.0), sigma)
+                                   : capture(p), 1.0);
+      return;
+    }
+    // (After the pass across, the input is that pass's: as it was where
+    // the light blur doesn't show, and where it does, already blurred
+    // across, which only the frost's thin edge takes as sharp.)
+    vec3 sharp = capture(p);
+    vec3 light = vec3(0.0);
+    if (alpha > 0.0) {
+      light = uPass.x > 2.5 ? lightLine(p, vec2(0.0, 1.0), sigma)
+                            : lightFrost(p, sigma);
     }
     fragColor = vec4(light * alpha + (1.0 - alpha) * (1.0 - frost) * sharp,
                      1.0 - (1.0 - alpha) * frost);
