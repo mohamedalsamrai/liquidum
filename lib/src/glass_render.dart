@@ -364,14 +364,26 @@ class _GlassPasses {
   _Siblings? _siblings;
   RenderObject? _siblingOwner;
 
-  // Glass this glass found its frost not drawn before it with (see
-  // _keepFrost): it shares no more with it, rather than finding so again.
+  // Glass this glass found its frost not drawn before it with, as a frame
+  // was composited (see _keepFrost): it shares no more with it, rather than
+  // finding so again in each frame. When the frost was not drawn at all,
+  // only until the glass drawing it has drawn it again ([_Siblings.draws]
+  // past [_avoidDraws]; -1 for good).
   _Siblings? _avoid;
+  int _avoidDraws = -1;
 
   // Shares [owner]'s reads (its shapes' bounds [local], in its coordinates)
   // with the glass beside it, when it can.
   GlassShare? _shareWithSiblings(RenderObject owner, Rect local) {
-    final _Siblings? siblings = _Siblings.join(owner, local, avoid: _avoid);
+    if (_avoid != null && _avoidDraws >= 0 && _avoid!.draws != _avoidDraws) {
+      _avoid = null;
+    }
+    final _Siblings? siblings = _Siblings.join(
+      owner,
+      local,
+      this,
+      avoid: _avoid,
+    );
     if (!identical(siblings, _siblings)) {
       _leaveSiblings();
     }
@@ -383,23 +395,32 @@ class _GlassPasses {
   // As a frame is composited: when the frost this glass shares with the
   // glass beside it would be drawn after it, or not at all (the glass
   // drawing it is not drawn, kept from an earlier frame behind a repaint
-  // boundary of its own), it reads the screen for itself in this frame,
-  // and paints again to share anew.
+  // boundary of its own), or this glass now lies over other glass sharing
+  // (one of them moved without painting, behind a repaint boundary), it
+  // reads the screen for itself in this frame, and paints again to share
+  // anew.
   void _keepFrost() {
     final ScreenAnchorLayer? anchor = _anchor.layer;
     final ScreenSlotLayer? slot = _frostSlot.layer;
     final RenderObject? owner = _siblingOwner;
-    if (anchor == null || slot == null || owner == null) {
+    final _Siblings? siblings = _siblings;
+    if (anchor == null || slot == null || owner == null || siblings == null) {
       return;
     }
-    if (slot.attached &&
+    final bool frostKept =
+        slot.attached &&
         drawnBefore(slot, anchor) &&
-        !clippedApart(slot, anchor)) {
+        !clippedApart(slot, anchor);
+    if (frostKept && !siblings._overlapsOthers(owner)) {
       return;
     }
     anchor.beforeComposite = null;
-    _siblings?._missed = true;
-    _avoid = _siblings;
+    // Over other glass, it finds so again as it next paints.
+    if (!frostKept) {
+      siblings._missed = true;
+      _avoid = siblings;
+      _avoidDraws = slot.attached ? -1 : siblings.draws;
+    }
     _leaveSiblings();
     _removeSlot();
     final GlassPassLayer heavy = _frostHeavy.layer!
@@ -434,6 +455,19 @@ class _GlassPasses {
     if (siblings != null && owner != null) {
       siblings.leave(owner);
     }
+  }
+
+  // Where its glass is on screen (physical pixels) as this frame is
+  // composited, from where its layer is now; null while it is not drawn.
+  Rect? get _onScreen {
+    final ScreenAnchorLayer? anchor = _anchor.layer;
+    if (anchor == null || !anchor.attached) {
+      return null;
+    }
+    return MatrixUtils.transformRect(
+      anchor.toScreen,
+      _frostBounds.shift(-anchor.origin),
+    );
   }
 
   // The transforms to [owner] from the glass of each of [shapes] that is
@@ -1134,11 +1168,18 @@ class _Siblings {
   /// of the glass in paint order.
   RenderObject? drawer;
 
-  // The glass sharing, and where it is (in [top]'s coordinates).
+  // The glass sharing, and its shapes' bounds (in its own coordinates).
   final Map<RenderObject, Rect> _members = <RenderObject, Rect>{};
+
+  // The passes of each glass sharing.
+  final Map<RenderObject, _GlassPasses> _passes =
+      <RenderObject, _GlassPasses>{};
 
   // Whether its frosts were drawn in this frame, so far.
   bool _drawnThisFrame = false;
+
+  /// In how many frames its frosts were drawn.
+  int draws = 0;
 
   // Whether glass sharing them found its frosts not drawn before it, since
   // the glass drawing them last painted (see _GlassPasses._keepFrost).
@@ -1146,7 +1187,12 @@ class _Siblings {
 
   /// The glass [owner] (its shapes' bounds [local], in its coordinates)
   /// shares its reads with, now: null when it reads the screen for itself.
-  static _Siblings? join(RenderObject owner, Rect local, {_Siblings? avoid}) {
+  static _Siblings? join(
+    RenderObject owner,
+    Rect local,
+    _GlassPasses passes, {
+    _Siblings? avoid,
+  }) {
     final List<RenderObject> tops = _topsOf(owner);
     for (var i = tops.length - 1; i >= 0; i--) {
       final RenderObject top = tops[i];
@@ -1154,7 +1200,7 @@ class _Siblings {
       if (identical(siblings, avoid)) {
         continue;
       }
-      final _Siblings? joined = siblings._join(owner, local);
+      final _Siblings? joined = siblings._join(owner, local, passes);
       if (joined != null) {
         return joined;
       }
@@ -1180,7 +1226,7 @@ class _Siblings {
     return tops;
   }
 
-  _Siblings? _join(RenderObject owner, Rect local) {
+  _Siblings? _join(RenderObject owner, Rect local, _GlassPasses passes) {
     final Offset? shift = MatrixUtils.getAsTranslation(
       owner.getTransformTo(top),
     );
@@ -1191,8 +1237,17 @@ class _Siblings {
     _members.removeWhere(
       (RenderObject o, Rect _) => !o.attached || !_isUnder(o, top),
     );
+    _passes.removeWhere(
+      (RenderObject o, _GlassPasses _) => !_members.containsKey(o),
+    );
+    // Where the others are now: moved without painting, they may lie over
+    // it since they joined.
     for (final MapEntry<RenderObject, Rect> other in _members.entries) {
-      if (!identical(other.key, owner) && other.value.overlaps(here)) {
+      if (!identical(other.key, owner) &&
+          MatrixUtils.transformRect(
+            other.key.getTransformTo(top),
+            other.value,
+          ).overlaps(here)) {
         return _refuse(owner);
       }
     }
@@ -1216,7 +1271,8 @@ class _Siblings {
         _paintedBetween(first, owner, here)) {
       return _refuse(owner);
     }
-    _members[owner] = here;
+    _members[owner] = local;
+    _passes[owner] = passes;
     return this;
   }
 
@@ -1229,6 +1285,7 @@ class _Siblings {
     _missed = false;
     if (!_drawnThisFrame) {
       _drawnThisFrame = true;
+      draws++;
       SchedulerBinding.instance.addPostFrameCallback(
         (_) => _drawnThisFrame = false,
       );
@@ -1237,6 +1294,7 @@ class _Siblings {
 
   /// [owner] no longer shares: the others draw the frosts again, if it did.
   void leave(RenderObject owner) {
+    _passes.remove(owner);
     if (_members.remove(owner) == null && !identical(drawer, owner)) {
       return;
     }
@@ -1245,6 +1303,30 @@ class _Siblings {
       share.frosts.remove();
       _repaintOthers(owner);
     }
+  }
+
+  // Whether [owner]'s glass lies over other glass sharing, on screen as
+  // this frame is composited: one of them moved without painting (behind a
+  // repaint boundary), and the reads it shares were taken before the other
+  // was drawn. The glass drawing the frosts reads first, so it never does.
+  bool _overlapsOthers(RenderObject owner) {
+    if (identical(drawer, owner)) {
+      return false;
+    }
+    final Rect? here = _passes[owner]?._onScreen;
+    if (here == null) {
+      return false;
+    }
+    for (final MapEntry<RenderObject, _GlassPasses> other in _passes.entries) {
+      if (identical(other.key, owner)) {
+        continue;
+      }
+      final Rect? there = other.value._onScreen;
+      if (there != null && there.overlaps(here)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // Has the glass sharing, but [owner], paint again next frame.
@@ -1345,10 +1427,41 @@ class _Siblings {
     return false;
   }
 
-  Rect _rectIn(RenderBox box) => MatrixUtils.transformRect(
-    box.getTransformTo(top),
-    Offset.zero & box.size,
-  );
+  // Where [box] paints of its own, in its coordinates: its size, with the
+  // shadows of a decoration around it; null when that can't be told (a
+  // painter, which may paint anywhere, or a shadow cast by elevation).
+  static Rect? _paintExtent(RenderBox box) {
+    final Rect size = Offset.zero & box.size;
+    switch (box) {
+      case final RenderCustomPaint b
+          when b.painter != null || b.foregroundPainter != null:
+        return null;
+      case final RenderPhysicalModel b when b.elevation > 0:
+        return null;
+      case final RenderPhysicalShape b when b.elevation > 0:
+        return null;
+      case final RenderDecoratedBox b:
+        final List<BoxShadow>? shadows;
+        switch (b.decoration) {
+          case final BoxDecoration d:
+            shadows = d.boxShadow;
+          case final ShapeDecoration d:
+            shadows = d.shadows;
+          default:
+            return null;
+        }
+        var extent = size;
+        for (final BoxShadow shadow in shadows ?? const <BoxShadow>[]) {
+          extent = extent.expandToInclude(
+            size
+                .shift(shadow.offset)
+                .inflate(shadow.spreadRadius + 3 * shadow.blurSigma),
+          );
+        }
+        return extent;
+    }
+    return size;
+  }
 
   /// The most render objects [_reaches] looks at in one subtree; past
   /// that, it takes the subtree as reaching anywhere.
@@ -1356,11 +1469,13 @@ class _Siblings {
 
   // Whether [o] or anything under it is painted over [rect] (in [top]'s
   // coordinates): each box where it is drawn, its moves and transforms
-  // between included.
+  // between included, and the shadows it casts around it. Each box's
+  // transform is its parent's and one step more: one walk to [top], for
+  // [o], rather than one for each box.
   bool _reaches(RenderObject o, Rect rect) {
     var seen = 0;
     var over = false;
-    void visit(RenderObject c) {
+    void visit(RenderObject c, Matrix4 toTop) {
       if (over) {
         return;
       }
@@ -1368,14 +1483,24 @@ class _Siblings {
         over = true;
         return;
       }
-      if (c is RenderBox && c.hasSize && _rectIn(c).overlaps(rect)) {
-        over = true;
-        return;
+      if (c is RenderBox && c.hasSize) {
+        final Rect? extent = _paintExtent(c);
+        if (extent == null ||
+            MatrixUtils.transformRect(toTop, extent).overlaps(rect)) {
+          over = true;
+          return;
+        }
       }
-      c.visitChildren(visit);
+      c.visitChildren((RenderObject child) {
+        if (!over) {
+          final Matrix4 childToTop = toTop.clone();
+          c.applyPaintTransform(child, childToTop);
+          visit(child, childToTop);
+        }
+      });
     }
 
-    visit(o);
+    visit(o, o.getTransformTo(top));
     return over;
   }
 

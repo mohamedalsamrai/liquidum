@@ -638,15 +638,14 @@ void main() {
   });
 }
 
-// Pumps [widget], and again once the shaders it draws with have loaded.
+// Pumps [widget], with the shaders it draws with loaded first.
 Future<void> _pumpWithShaders(WidgetTester tester, Widget widget) async {
+  await tester.runAsync(
+    () => Future.wait(<Future<void>>[
+      for (final String name in ShaderProgram.names) ShaderProgram(name).load(),
+    ]),
+  );
   await tester.pumpWidget(widget);
-  for (var i = 0; i < 20 && _anchors(tester).isEmpty; i++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 20)),
-    );
-    await tester.pump();
-  }
 }
 
 List<ScreenAnchorLayer> _anchors(WidgetTester tester) =>

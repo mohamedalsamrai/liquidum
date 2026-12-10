@@ -319,6 +319,145 @@ void main() {
     expect(tester.binding.hasScheduledFrame, isFalse);
   });
 
+  testWidgets('glass that read for itself while the glass drawing its frost '
+      'was not drawn shares again once it is', (WidgetTester tester) async {
+    final hidden = ValueNotifier<bool>(false);
+    addTearDown(hidden.dispose);
+    await _pumpWithShaders(
+      tester,
+      CupertinoApp(
+        home: Center(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              // Its place kept: the other is not laid out, or painted,
+              // again.
+              SizedBox(
+                width: 60,
+                height: 40,
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: hidden,
+                  builder: (BuildContext context, bool h, Widget? child) =>
+                      Offstage(offstage: h, child: child),
+                  child: glass(const Key('a')),
+                ),
+              ),
+              const SizedBox(width: 20),
+              RepaintBoundary(child: glass(const Key('b'))),
+            ],
+          ),
+        ),
+      ),
+    );
+    final BackdropKey? shared = _readOf(_anchors(tester).first);
+    expect(shared, isNotNull);
+    expect(_readOf(_anchors(tester).last), shared);
+    hidden.value = true;
+    await tester.pump();
+    await tester.pump();
+    expect(_readOf(_anchors(tester).single), isNot(shared));
+
+    // Back, and drawn: the next time it paints, it shares again.
+    hidden.value = false;
+    await tester.pump();
+    tester.renderObject(find.byKey(const Key('b'))).markNeedsPaint();
+    await tester.pump();
+    expect(_anchors(tester), hasLength(2));
+    expect(_readOf(_anchors(tester).last), shared);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
+
+  testWidgets('glass under the shadow of a box painted after the first '
+      'glass, or after a painter, reads for itself', (
+    WidgetTester tester,
+  ) async {
+    await _pumpWithShaders(
+      tester,
+      CupertinoApp(
+        home: Stack(
+          children: <Widget>[
+            Positioned(left: 0, top: 100, child: glass(const Key('first'))),
+            // Laid out at 100, its shadow at 200: under the second.
+            const Positioned(
+              left: 100,
+              top: 100,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  boxShadow: <BoxShadow>[
+                    BoxShadow(color: Color(0xFFFF0000), offset: Offset(100, 0)),
+                  ],
+                ),
+                child: SizedBox(width: 20, height: 20),
+              ),
+            ),
+            Positioned(left: 200, top: 100, child: glass(const Key('shadow'))),
+            // Wherever it paints.
+            Positioned(
+              left: 0,
+              top: 300,
+              child: CustomPaint(
+                painter: _Dot(),
+                child: const SizedBox(width: 4, height: 4),
+              ),
+            ),
+            Positioned(left: 300, top: 300, child: glass(const Key('painter'))),
+          ],
+        ),
+      ),
+    );
+    final List<ScreenAnchorLayer> anchors = _anchors(tester);
+    expect(anchors, hasLength(3));
+    // Not the reads of the glass before it, taken before the shadow or the
+    // painter was drawn.
+    expect(_shares(anchors[1], anchors[0]), isFalse);
+    expect(_shares(anchors[2], anchors[0]), isFalse);
+    expect(_shares(anchors[2], anchors[1]), isFalse);
+  });
+
+  testWidgets('glass moved over other glass sharing without painting reads '
+      'for itself in that frame', (WidgetTester tester) async {
+    final shift = ValueNotifier<double>(0);
+    addTearDown(shift.dispose);
+    await _pumpWithShaders(
+      tester,
+      CupertinoApp(
+        home: Stack(
+          children: <Widget>[
+            // Neither paints as the other moves.
+            Positioned(
+              left: 0,
+              top: 100,
+              child: RepaintBoundary(child: glass(const Key('first'))),
+            ),
+            // Moved by a transform above it, kept as drawn: not laid out,
+            // or painted, again.
+            Positioned(
+              left: 200,
+              top: 100,
+              child: ValueListenableBuilder<double>(
+                valueListenable: shift,
+                builder: (BuildContext context, double dx, Widget? child) =>
+                    Transform.translate(offset: Offset(dx, 0), child: child),
+                child: RepaintBoundary(child: glass(const Key('moved'))),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    // Shown in full: neither paints again on its own.
+    await tester.pumpAndSettle();
+    expect(_shares(_anchors(tester).last, _anchors(tester).first), isTrue);
+
+    // Over the first glass now: its own reads, in that frame and after.
+    shift.value = -180;
+    await tester.pump();
+    expect(_shares(_anchors(tester).last, _anchors(tester).first), isFalse);
+    await tester.pump();
+    expect(_shares(_anchors(tester).last, _anchors(tester).first), isFalse);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
+
   testWidgets('a resting thumb takes its color for the appearance it is in', (
     WidgetTester tester,
   ) async {
@@ -517,4 +656,23 @@ List<BackdropFilterLayer> _filters(ContainerLayer layer) {
     }
   }
   return found;
+}
+
+// The read of the screen [anchor]'s glass pass shares: null when it reads
+// for itself.
+BackdropKey? _readOf(ScreenAnchorLayer anchor) =>
+    _filters(anchor).last.backdropKey;
+
+// Whether [a]'s glass shares the read of [b]'s.
+bool _shares(ScreenAnchorLayer a, ScreenAnchorLayer b) =>
+    _readOf(a) != null && _readOf(a) == _readOf(b);
+
+// Paints a dot where it is.
+class _Dot extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) =>
+      canvas.drawCircle(Offset.zero, 2, Paint());
+
+  @override
+  bool shouldRepaint(_Dot oldDelegate) => false;
 }
