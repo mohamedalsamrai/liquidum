@@ -29,6 +29,7 @@ alerts and popovers that look and move like iOS 26's own.
   - [Menus](#menus) · [Date picker and edit menu](#date-picker-and-edit-menu)
   - [Sheets, alerts and popovers](#sheets-alerts-and-popovers)
 - [Measured against UIKit](#measured-against-uikit)
+- [Performance on Android](#performance-on-android)
 - [Platforms](#platforms) · [Accessibility](#accessibility)
 - [Examples](#examples) · [Requirements and limits](#requirements-and-limits)
 
@@ -474,6 +475,51 @@ simulator, and recordings were compared frame by frame.
 | Presentations | Sheet detents within 0.05pt, an alert identical to UIKit's but for the status bar's clock, popover placement and shadow | [`glass-widgets/stage7`](doc/comparison/glass-widgets/stage7) |
 
 Each folder holds the measurements, the method and what still differs.
+
+## Performance on Android
+
+Liquidum was profiled on three Android phones in AWS Device Farm in
+December 2026, with Flutter 3.50.3, Liquidum 1.1.0, Impeller on Vulkan and
+a profile build. Each scenario animated by itself for 10 seconds after 2
+seconds of warm-up, twice on each phone, and was timed with `FrameTiming`.
+Two separate runs agreed within 10%.
+
+Building frames is cheap on every phone. The cost is in the GPU's raster
+work, and it grows with the number of glass layers on screen and the
+pixels they cover.
+
+| Phone | GPU | Screen | Refresh rate |
+|---|---|---|---|
+| Google Pixel 6 | Mali (Tensor) | 1080×2358 | 90 Hz |
+| Samsung Galaxy S24 Ultra | Adreno (Snapdragon 8 Gen 3) | 1440×3078 | 120 Hz |
+| Xiaomi Redmi Note 13 5G | Mali (Dimensity) | 1080×2400 | 60 Hz |
+
+Frames per second, and the share of frames that took longer than the
+screen's frame budget:
+
+| Scenario | Pixel 6 | Galaxy S24 Ultra | Redmi Note 13 |
+|---|---|---|---|
+| A scrolling list without glass | 90 fps, 0.1% | 120 fps, 0% | 61 fps, 0% |
+| `GlassTabScaffold` over a scrolling list | 90 fps, 0.1% | 120 fps, 0% | 61 fps, 0% |
+| `GlassPage` with a large title, buttons and a toolbar | 90 fps, 0.3% | 113 fps, 21% | 32 fps, 46% |
+| 12 separate `Glass` over a `GlassBackdrop` | 90 fps, 0.1% | 97 fps, 18% | 25 fps, 58% |
+| A `GlassGroup` of five merging shapes | 90 fps, 0% | 120 fps, 0% | 55 fps, 9% |
+| Slider, switch and segmented control under a finger | 90 fps, 0.1% | 120 fps, 0.4% | 61 fps, 0% |
+| Dragging the tab bar's lens | 90 fps, 0% | 120 fps, 1.1% | 61 fps, 0% |
+| Switching tabs every 400 ms | 90 fps, 0.2% | 120 fps, 0% | 61 fps, 0% |
+| Opening and closing `showGlassSheet` | 1.9% | 52% | over 50% |
+| Glass at rest | no frames | no frames | no frames |
+
+The sheet's row gives only the late frames, since the scenario rests
+between openings. The Redmi reports 120 Hz but draws at 60, so its late
+frames are counted against 60.
+
+- **Smooth on all three phones:** the tab scaffold, the controls, the tab
+  bar's lens and switching tabs. Glass at rest schedules no frames.
+- **Costly on high-resolution and mid-range GPUs:** opening and closing a
+  sheet, many separate glass on one screen, and `GlassPage`'s bars. Where
+  several glass shapes sit together, a `GlassGroup` costs about half as
+  much as the same glass apart.
 
 ## Platforms
 
