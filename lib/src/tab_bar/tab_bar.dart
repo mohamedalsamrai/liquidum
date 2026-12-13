@@ -15,6 +15,7 @@ import '../frame_sampler.dart';
 import '../glass_backdrop.dart';
 import '../screen_anchor.dart' show GlassPassLayer;
 import '../shader_program.dart';
+import '../uniforms.dart';
 import 'appearance.dart';
 import 'debug.dart';
 import 'glyphs.dart';
@@ -1267,7 +1268,7 @@ class _RenderGlassTabBar extends RenderBox
     }
   }
 
-  ui.FragmentShader? _fieldShader;
+  _FieldUniforms? _fieldUniforms;
 
   // One shader per pass: a shader image filter reads its uniforms only when
   // it is composited, after all passes have been painted.
@@ -1348,7 +1349,7 @@ class _RenderGlassTabBar extends RenderBox
   void dispose() {
     _contentAtlas?.dispose();
     _noContent?.dispose();
-    _fieldShader?.dispose();
+    _fieldUniforms?.shader.dispose();
     for (final _BackdropUniforms u in _passes) {
       u.shader.dispose();
     }
@@ -1820,7 +1821,7 @@ class _RenderGlassTabBar extends RenderBox
   ) {
     final bool diagnostic = _debugView == GlassTabBarDebugView.sampling;
     while (_passes.length < 4) {
-      _passes.add(_BackdropUniforms(program.fragmentShader()));
+      _passes.add(_BackdropUniforms(program, program.fragmentShader()));
     }
     final _CaptureSpace space = _CaptureSpace(
       getTransformTo(null),
@@ -2667,26 +2668,21 @@ class _RenderGlassTabBar extends RenderBox
         );
       return;
     }
-    final ui.FragmentShader shader = _fieldShader ??= program.fragmentShader();
-    shader
-      ..getUniformVec4('uPlatter').set(
-        platter.center.dx,
-        platter.center.dy,
-        platter.width / 2,
-        platter.height / 2,
-      )
-      ..getUniformVec4(
-        'uLens',
-      ).set(lens.center.dx, lens.center.dy, lens.width / 2, lens.height / 2)
-      ..getUniformVec4('uState').set(
-        _physics.clear,
-        0.5,
-        1 / _devicePixelRatio,
-        _debugView == GlassTabBarDebugView.normals ? 1 : 0,
-      );
+    final _FieldUniforms field = _fieldUniforms ??= _FieldUniforms(
+      program,
+      program.fragmentShader(),
+    );
+    field.platter.setRect(platter);
+    field.lens.setRect(lens);
+    field.state.set(
+      _physics.clear,
+      0.5,
+      1 / _devicePixelRatio,
+      _debugView == GlassTabBarDebugView.normals ? 1 : 0,
+    );
     canvas.drawRect(
       platter.expandToInclude(lens).inflate(2),
-      Paint()..shader = shader,
+      Paint()..shader = field.shader,
     );
   }
 }
@@ -2722,53 +2718,73 @@ class _CaptureSpace {
   }
 }
 
-/// Named bindings into the backdrop shader.
-class _BackdropUniforms {
-  _BackdropUniforms(this.shader)
-    : pass = shader.getUniformVec4('uPass'),
-      platter = shader.getUniformVec4('uPlatter'),
-      lens = shader.getUniformVec4('uLens'),
-      optics = shader.getUniformVec4('uOptics'),
-      touch = shader.getUniformVec4('uTouch'),
-      inspector = shader.getUniformVec4('uInspector'),
-      window = shader.getUniformVec4('uWindow'),
-      content = shader.getUniformVec4('uContent'),
-      tabs = shader.getUniformVec4('uTabs'),
-      platterTransform = shader.getUniformVec4('uPlatterXf'),
-      platterScale = shader.getUniformVec4('uPlatterS'),
-      glow = shader.getUniformVec4('uGlow'),
-      face = shader.getUniformVec4('uFace'),
-      rim = shader.getUniformVec4('uRim'),
-      lensRim = shader.getUniformVec4('uLensRim'),
-      pill = shader.getUniformVec4('uPill'),
-      glassTint = _tintSlots(shader, 0),
-      restTint = _tintSlots(shader, 1),
-      lensTint = _tintSlots(shader, 2),
-      selected = shader.getUniformVec4('uSelected'),
-      extra = shader.getUniformVec4Array('uExtra');
+/// Named bindings into the field shader: the bar drawn without glass.
+class _FieldUniforms {
+  _FieldUniforms(ui.FragmentProgram program, ui.FragmentShader shader)
+    : this._(UniformLayout.of(program), shader);
+
+  _FieldUniforms._(UniformLayout layout, this.shader)
+    : platter = layout.vec4(shader, 'uPlatter'),
+      lens = layout.vec4(shader, 'uLens'),
+      state = layout.vec4(shader, 'uState');
 
   final ui.FragmentShader shader;
-  final ui.UniformVec4Slot pass;
-  final ui.UniformVec4Slot platter;
-  final ui.UniformVec4Slot lens;
-  final ui.UniformVec4Slot optics;
-  final ui.UniformVec4Slot touch;
-  final ui.UniformVec4Slot inspector;
-  final ui.UniformVec4Slot window;
-  final ui.UniformVec4Slot content;
-  final ui.UniformVec4Slot tabs;
-  final ui.UniformVec4Slot platterTransform;
-  final ui.UniformVec4Slot platterScale;
-  final ui.UniformVec4Slot glow;
-  final ui.UniformVec4Slot face;
-  final ui.UniformVec4Slot rim;
-  final ui.UniformVec4Slot lensRim;
-  final ui.UniformVec4Slot pill;
-  final List<ui.UniformVec4Slot> glassTint;
-  final List<ui.UniformVec4Slot> restTint;
-  final List<ui.UniformVec4Slot> lensTint;
-  final ui.UniformVec4Slot selected;
-  final ui.UniformArray<ui.UniformVec4Slot> extra;
+  final Vec4Uniform platter;
+  final Vec4Uniform lens;
+  final Vec4Uniform state;
+}
+
+/// Named bindings into the backdrop shader, set through their place
+/// ([UniformLayout]).
+class _BackdropUniforms {
+  _BackdropUniforms(ui.FragmentProgram program, ui.FragmentShader shader)
+    : this._(UniformLayout.of(program), shader);
+
+  _BackdropUniforms._(UniformLayout layout, this.shader)
+    : pass = layout.vec4(shader, 'uPass'),
+      platter = layout.vec4(shader, 'uPlatter'),
+      lens = layout.vec4(shader, 'uLens'),
+      optics = layout.vec4(shader, 'uOptics'),
+      touch = layout.vec4(shader, 'uTouch'),
+      inspector = layout.vec4(shader, 'uInspector'),
+      window = layout.vec4(shader, 'uWindow'),
+      content = layout.vec4(shader, 'uContent'),
+      tabs = layout.vec4(shader, 'uTabs'),
+      platterTransform = layout.vec4(shader, 'uPlatterXf'),
+      platterScale = layout.vec4(shader, 'uPlatterS'),
+      glow = layout.vec4(shader, 'uGlow'),
+      face = layout.vec4(shader, 'uFace'),
+      rim = layout.vec4(shader, 'uRim'),
+      lensRim = layout.vec4(shader, 'uLensRim'),
+      pill = layout.vec4(shader, 'uPill'),
+      glassTint = _tintSlots(layout.vec4s(shader, 'uTints'), 0),
+      restTint = _tintSlots(layout.vec4s(shader, 'uTints'), 1),
+      lensTint = _tintSlots(layout.vec4s(shader, 'uTints'), 2),
+      selected = layout.vec4(shader, 'uSelected'),
+      extra = layout.vec4s(shader, 'uExtra');
+
+  final ui.FragmentShader shader;
+  final Vec4Uniform pass;
+  final Vec4Uniform platter;
+  final Vec4Uniform lens;
+  final Vec4Uniform optics;
+  final Vec4Uniform touch;
+  final Vec4Uniform inspector;
+  final Vec4Uniform window;
+  final Vec4Uniform content;
+  final Vec4Uniform tabs;
+  final Vec4Uniform platterTransform;
+  final Vec4Uniform platterScale;
+  final Vec4Uniform glow;
+  final Vec4Uniform face;
+  final Vec4Uniform rim;
+  final Vec4Uniform lensRim;
+  final Vec4Uniform pill;
+  final List<Vec4Uniform> glassTint;
+  final List<Vec4Uniform> restTint;
+  final List<Vec4Uniform> lensTint;
+  final Vec4Uniform selected;
+  final Vec4Uniforms extra;
 
   /// The glass beside the platter (capture pixels; empty rects for none),
   /// and how much the tabs' content and the selection show.
@@ -2789,20 +2805,11 @@ class _BackdropUniforms {
     extra[4].set(blur, 0, 0, 0);
   }
 
-  // A tint's slots: at its gradient's start (over white glass, with its
-  // alpha, and over black glass), at its end, and its axis.
   // A tint's five slots in uTints (one array: Metal gives each uniform a
   // buffer of its own, and has 31): at its gradient's start (over white
   // glass, with its alpha, and over black glass), at its end, and its axis.
-  static List<ui.UniformVec4Slot> _tintSlots(
-    ui.FragmentShader shader,
-    int tint,
-  ) {
-    final ui.UniformArray<ui.UniformVec4Slot> all = shader.getUniformVec4Array(
-      'uTints',
-    );
-    return <ui.UniformVec4Slot>[for (var i = 0; i < 5; i++) all[5 * tint + i]];
-  }
+  static List<Vec4Uniform> _tintSlots(Vec4Uniforms tints, int tint) =>
+      <Vec4Uniform>[for (var i = 0; i < 5; i++) tints[5 * tint + i]];
 
   /// The platter's, the resting selection's and the lens's tints, each at its
   /// gradient's start and end, along its axis (capture pixels).
@@ -2812,15 +2819,14 @@ class _BackdropUniforms {
     (GlassTint, GlassTint, Offset, Offset, bool) lens,
   ) {
     for (final (
-          List<ui.UniformVec4Slot> slots,
+          List<Vec4Uniform> slots,
           (GlassTint, GlassTint, Offset, Offset, bool) t,
         )
-        in <
-          (
-            List<ui.UniformVec4Slot>,
-            (GlassTint, GlassTint, Offset, Offset, bool),
-          )
-        >[(glassTint, glass), (restTint, rest), (lensTint, lens)]) {
+        in <(List<Vec4Uniform>, (GlassTint, GlassTint, Offset, Offset, bool))>[
+          (glassTint, glass),
+          (restTint, rest),
+          (lensTint, lens),
+        ]) {
       final (
         GlassTint start,
         GlassTint end,
@@ -2850,7 +2856,7 @@ class _AtlasContext extends PaintingContext {
   void finish() => stopRecordingIfNeeded();
 }
 
-extension on ui.UniformVec4Slot {
+extension on Vec4Uniform {
   // A rect as its center and half size.
   void setRect(Rect r) =>
       set(r.center.dx, r.center.dy, r.width / 2, r.height / 2);

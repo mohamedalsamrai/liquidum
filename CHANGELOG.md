@@ -1,3 +1,16 @@
+## Unreleased
+
+* Fix: the tab bar no longer makes thousands of uniform slots the first time
+  it paints its glass
+  ([#56](https://github.com/mohamedalsamrai/liquidum/issues/56)). Its tints
+  and the glass beside the platter were read through `getUniformVec4Array`,
+  which in Flutter 3.50 and earlier makes the array's whole length of float
+  slots for every element
+  ([flutter/flutter#198379](https://github.com/flutter/flutter/issues/198379)):
+  2,868 for each of the bar's four passes, where 148 floats are set. They are
+  now set through their place, as the glass's are. The bar drawn without
+  glass no longer makes three new slots every frame either.
+
 ## 1.1.0
 
 * Fix: a sheet from `showGlassSheet` no longer bounces after every touch on
