@@ -8,6 +8,9 @@ This comparison was made by Liquidum's author. If liquid_glass_widgets is
 set up in a way that doesn't show it at its best, please open an issue: the
 harness is in [harness/](harness/) and is easy to rerun.
 
+For frame timings of both packages on Android phones, see
+[performance/](performance/README.md).
+
 | | Version | Setup |
 |---|---|---|
 | UIKit | iOS 26.5 | Native views in the same app: `UITabBar`, `UIGlassEffect`, `UIButton` glass configurations, `UISwitch`, `UISlider`, `UISegmentedControl`, `UIAlertController`, sheet and popover presentations, `UIMenu`, `UINavigationBar` and `UIToolbar` in a `UINavigationController`, `UIContextMenuInteraction`, `UIDatePicker` (compact and inline), `UIEditMenuInteraction`. For motion, a native `UITabBarController` and controls page (see [Motion](#motion)). |
