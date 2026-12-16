@@ -1,0 +1,66 @@
+version: 0.1
+
+android_test_host: amazon_linux_2023
+
+phases:
+  install:
+    commands:
+      - adb devices
+      # Device Farm normally installs the app; this makes sure of it.
+      - adb install -r -g "$DEVICEFARM_APP_PATH" || true
+
+  pre_test:
+    commands:
+      - adb shell getprop ro.product.model > $DEVICEFARM_LOG_DIR/device.txt
+      - adb shell getprop ro.build.version.release >> $DEVICEFARM_LOG_DIR/device.txt
+      - adb shell getprop ro.hardware.egl >> $DEVICEFARM_LOG_DIR/device.txt || true
+      - adb shell getprop ro.board.platform >> $DEVICEFARM_LOG_DIR/device.txt || true
+      - adb shell settings put system screen_off_timeout 1800000 || true
+      - adb shell svc power stayon true || true
+      - adb logcat -G 16M || true
+      - adb logcat -c
+      # Stream the app's log to a file so a busy device can't push results
+      # out of the logcat ring buffer.
+      - (adb logcat -v brief -s flutter:I > /tmp/flutter_stream.log 2>&1 &)
+      # A screenshot of each scenario during its first warm-up, when the app
+      # prints LIQUIDUM_BENCH_SHOT, to check every scene draws.
+      - mkdir -p $DEVICEFARM_LOG_DIR/shots
+      - |
+        cat > /tmp/shots.sh <<'SH'
+        seen=0
+        while ! grep -q LIQUIDUM_BENCH_DONE /tmp/flutter_stream.log 2>/dev/null; do
+          n=$(grep -c LIQUIDUM_BENCH_SHOT /tmp/flutter_stream.log 2>/dev/null)
+          n=${n:-0}
+          if [ "$n" -gt "$seen" ]; then
+            name=$(grep LIQUIDUM_BENCH_SHOT /tmp/flutter_stream.log | tail -1 | sed 's/.*"scenario":"\([a-z0-9_]*\)".*/\1/')
+            adb exec-out screencap -p > "$1/shots/$name.png"
+            seen=$n
+          fi
+          sleep 0.3
+        done
+        SH
+      - (bash /tmp/shots.sh $DEVICEFARM_LOG_DIR > /tmp/shots.log 2>&1 &)
+
+  test:
+    commands:
+      - adb shell am start -W -n dev.liquidum.liquidum_bench/.MainActivity
+      # Wait for the suite (about 10 minutes), up to 25 minutes.
+      - |
+        for i in $(seq 1 300); do
+          if grep -q LIQUIDUM_BENCH_DONE /tmp/flutter_stream.log; then echo "suite done"; break; fi
+          sleep 5
+        done
+      - sleep 2; cp /tmp/flutter_stream.log $DEVICEFARM_LOG_DIR/flutter.log
+      - adb logcat -d > $DEVICEFARM_LOG_DIR/logcat_full.log
+      - cp /tmp/shots.log $DEVICEFARM_LOG_DIR/shots.log || true
+      - grep "LIQUIDUM_BENCH" $DEVICEFARM_LOG_DIR/flutter.log | sed 's/^.*LIQUIDUM_BENCH/LIQUIDUM_BENCH/' > $DEVICEFARM_LOG_DIR/results.jsonl
+      - grep -iE "impeller|vulkan|opengl" $DEVICEFARM_LOG_DIR/logcat_full.log | head -20 > $DEVICEFARM_LOG_DIR/backend.txt || true
+      - cat $DEVICEFARM_LOG_DIR/results.jsonl
+      - grep -q LIQUIDUM_BENCH_DONE $DEVICEFARM_LOG_DIR/results.jsonl
+
+  post_test:
+    commands:
+      - adb shell am force-stop dev.liquidum.liquidum_bench || true
+
+artifacts:
+  - $DEVICEFARM_LOG_DIR

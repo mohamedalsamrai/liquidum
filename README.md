@@ -521,6 +521,15 @@ frames are counted against 60.
   several glass shapes sit together, a `GlassGroup` costs about half as
   much as the same glass apart.
 
+Liquidum was also timed against liquid_glass_widgets 1.30.0 on the same
+three phones, scene for scene. Under the finger, Liquidum's controls and
+tab bar lens dropped fewer frames than liquid_glass_widgets' on the Galaxy
+S24 Ultra and the Redmi Note 13. It was slower with 12 separate glass
+shapes on the Galaxy S24 Ultra, where liquid_glass_widgets draws that glass
+with a lighter shader by default, and with `GlassPage` on the Redmi Note 13.
+The [comparison](doc/comparison/liquid-glass-widgets/performance/README.md)
+has the numbers, how the scenes were matched and how to run it again.
+
 ## Platforms
 
 | Platform | Renderer | Status |

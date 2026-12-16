@@ -1,0 +1,30 @@
+# AWS CodeBuild spec that built the profile APK (standard:7.0 image, large
+# instance). It reads the repository, with the app in benchmark/, as a zip
+# from S3 and writes the APK back. Set BUCKET to your own bucket.
+version: 0.2
+env:
+  variables:
+    BUCKET: "<your-bucket>"
+    ANDROID_HOME: "/root/android-sdk"
+    ANDROID_SDK_ROOT: "/root/android-sdk"
+phases:
+  install:
+    runtime-versions:
+      java: corretto17
+    commands:
+      - mkdir -p $ANDROID_HOME/cmdline-tools
+      - curl -sSL -o /tmp/cmdline.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+      - unzip -q /tmp/cmdline.zip -d /tmp/cmdline && mv /tmp/cmdline/cmdline-tools $ANDROID_HOME/cmdline-tools/latest
+      - export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH
+      - (yes | sdkmanager --licenses > /dev/null) || true
+      - sdkmanager "platform-tools" > /dev/null
+      - git clone -q --depth 1 -b 3.50.3 https://github.com/flutter/flutter.git /root/flutter
+      - export PATH=/root/flutter/bin:$PATH
+      - flutter config --no-analytics > /dev/null
+      - flutter precache --android > /dev/null
+  build:
+    commands:
+      - mkdir -p /root/src && aws s3 cp s3://$BUCKET/src/src.zip /tmp/src.zip && unzip -q /tmp/src.zip -d /root/src
+      - cd /root/src/benchmark && flutter pub get > /dev/null
+      - cd /root/src/benchmark && flutter build apk --profile
+      - aws s3 cp /root/src/benchmark/build/app/outputs/flutter-apk/app-profile.apk s3://$BUCKET/apk/app-profile.apk
