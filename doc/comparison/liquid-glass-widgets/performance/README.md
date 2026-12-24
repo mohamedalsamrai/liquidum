@@ -145,9 +145,9 @@ counted against 8.3 ms and its rows can't be compared with that run's.
 - **Liquidum is slower with many separate shapes at liquid_glass_widgets'
   default quality.** On the Galaxy S24 Ultra, 12 `Glass` drop to 98 fps
   with 16% late frames, while 12 `standard` `GlassContainer`s hold 120 fps.
-  At `premium`, liquid_glass_widgets is slower than Liquidum there (101 fps,
-  93% late). On the Redmi, Liquidum is ahead of `standard` (25 fps against
-  18) and level with `premium`.
+  At `premium`, liquid_glass_widgets drops to 101 fps there, about level
+  with Liquidum, and 93% of its frames are late. On the Redmi, Liquidum is
+  ahead of `standard` (25 fps against 18) and level with `premium`.
 - **Liquidum's page is slower on the Redmi.** `GlassPage` scrolls at 32 fps
   there against 43 for liquid_glass_widgets' app bar, large title and
   toolbar. On the Galaxy S24 Ultra it has fewer late frames (21% against
