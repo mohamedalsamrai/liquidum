@@ -514,12 +514,23 @@ The sheet's row gives only the late frames, since the scenario rests
 between openings. The Redmi reports 120 Hz but draws at 60, so its late
 frames are counted against 60.
 
-- **Smooth on all three phones:** the tab scaffold, the controls, the tab
-  bar's lens and switching tabs. Glass at rest schedules no frames.
+- **Smooth on all three phones, with the Redmi at 60 Hz:** the tab
+  scaffold, the controls, the tab bar's lens and switching tabs. In a later
+  run the Redmi drew at 120 Hz, and of these only the controls kept up with
+  it. The others ran at about 80 fps. Glass at rest schedules no frames.
 - **Costly on high-resolution and mid-range GPUs:** opening and closing a
   sheet, many separate glass on one screen, and `GlassPage`'s bars. Where
   several glass shapes sit together, a `GlassGroup` costs about half as
   much as the same glass apart.
+
+Liquidum was also timed against liquid_glass_widgets 1.30.0 on the same
+three phones, scene for scene. Under the finger, Liquidum dropped fewer
+frames with the controls on the Galaxy S24 Ultra, and with the tab bar's
+lens there and on the Redmi Note 13. It was slower with 12 separate glass
+shapes on the Galaxy S24 Ultra, where liquid_glass_widgets draws that glass
+with a lighter shader by default, and with `GlassPage` on the Redmi Note 13.
+The [comparison](doc/comparison/liquid-glass-widgets/performance/README.md)
+has the numbers, how the scenes were matched and how to run it again.
 
 ## Platforms
 
